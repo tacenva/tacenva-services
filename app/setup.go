@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/tacenva/database"
+	corebackup "github.com/tacenva/tacenva-core/backup"
 	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-services/api"
 	"github.com/tacenva/tacenva-services/app/server"
@@ -21,6 +22,14 @@ func Setup(dev bool) (*Deps, error) {
 	cfg, err := config.LoadOrCreate(dev)
 	if err != nil {
 		return nil, err
+	}
+
+	// Apply pending restore before opening databases.
+	if err := corebackup.ApplyPendingRestore(cfg.BaseDir); err != nil {
+		return nil, fmt.Errorf(
+			"apply pending restore: %w",
+			err,
+		)
 	}
 
 	appDB := database.New(cfg.BaseDir)

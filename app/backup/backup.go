@@ -71,7 +71,9 @@ func (s *Service) ListCheckpoints(
 	return s.backupService.List(startDate, endDate)
 }
 
-func (s *Service) DeleteCheckpoint(checkpointName string) error {
+func (s *Service) DeleteCheckpoint(
+	checkpointName string,
+) error {
 	if s.context.IsRemote {
 		return s.appDeps.Client.DeleteBackupCheckpoint(
 			s.context.SelectedSot.Address,
@@ -80,4 +82,31 @@ func (s *Service) DeleteCheckpoint(checkpointName string) error {
 	}
 
 	return s.backupService.DeleteCheckpoint(checkpointName)
+}
+
+func (s *Service) RunRestore(
+	checkpointName string,
+) error {
+	if s.context.IsRemote {
+		return s.appDeps.Client.RunBackupRestore(
+			s.context.SelectedSot.Address,
+			checkpointName,
+		)
+	}
+
+	if err := s.backupService.PrepareRestore(checkpointName); err != nil {
+		return err
+	}
+
+	return s.backupService.StartRestore()
+}
+
+func (s *Service) CancelRestore() error {
+	if s.context.IsRemote {
+		return s.appDeps.Client.CancelBackupRestore(
+			s.context.SelectedSot.Address,
+		)
+	}
+
+	return s.backupService.CancelRestore()
 }

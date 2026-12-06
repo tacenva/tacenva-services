@@ -9,17 +9,13 @@ import (
 )
 
 func (c *Client) StartBackup(address string) error {
-	err := c.Post(
+	if err := c.Post(
 		address,
 		"/backup",
 		nil,
 		nil,
-	)
-	if err != nil {
-		return fmt.Errorf(
-			"backup: %w",
-			err,
-		)
+	); err != nil {
+		return fmt.Errorf("backup: %w", err)
 	}
 
 	return nil
@@ -37,10 +33,7 @@ func (c *Client) GetBackupStatus(
 		"/backup/status",
 		&response,
 	); err != nil {
-		return "", fmt.Errorf(
-			"backup: %w",
-			err,
-		)
+		return "", fmt.Errorf("backup: %w", err)
 	}
 
 	return response.Status, nil
@@ -87,6 +80,41 @@ func (c *Client) DeleteBackupCheckpoint(
 		nil,
 	); err != nil {
 		return fmt.Errorf("backup: %w", err)
+	}
+
+	return nil
+}
+
+// RunBackupRestore prepares a checkpoint for restoration.
+func (c *Client) RunBackupRestore(
+	address string,
+	checkpointName string,
+) error {
+	path := "/backup/checkpoints/" +
+		url.PathEscape(checkpointName) +
+		"/restore"
+
+	if err := c.Post(
+		address,
+		path,
+		nil,
+		nil,
+	); err != nil {
+		return fmt.Errorf("backup restore: %w", err)
+	}
+
+	return nil
+}
+
+// CancelBackupRestore cancels a pending restore.
+func (c *Client) CancelBackupRestore(address string) error {
+	if err := c.Post(
+		address,
+		"/backup/restore/cancel",
+		nil,
+		nil,
+	); err != nil {
+		return fmt.Errorf("cancel backup restore: %w", err)
 	}
 
 	return nil
