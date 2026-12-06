@@ -627,3 +627,61 @@ func (s *Service) CheckStatus(
 
 	return s.sotFile.Update(sot).Error
 }
+
+func (s *Service) GetServerConfig() (config.ServerConfig, error) {
+	if s.appDeps == nil || s.appDeps.Config == nil {
+		return config.ServerConfig{}, errors.New(
+			"server config is unavailable",
+		)
+	}
+
+	return s.appDeps.Config.Server, nil
+}
+
+func (s *Service) UpdateServerConfig(
+	hostname string,
+	port int,
+) error {
+	if s.appDeps == nil || s.appDeps.Config == nil {
+		return errors.New(
+			"server config is unavailable",
+		)
+	}
+
+	hostname = strings.ToLower(
+		strings.TrimSpace(hostname),
+	)
+
+	if hostname == "" {
+		return errors.New(
+			"hostname cannot be empty",
+		)
+	}
+
+	if strings.ContainsAny(hostname, " \t\r\n") {
+		return errors.New(
+			"hostname cannot contain whitespace",
+		)
+	}
+
+	if port < 1 || port > 65535 {
+		return errors.New(
+			"port must be between 1 and 65535",
+		)
+	}
+
+	cfg := s.appDeps.Config
+	previous := cfg.Server
+
+	cfg.Server = config.ServerConfig{
+		Hostname: hostname,
+		Port:     port,
+	}
+
+	if err := cfg.Save(); err != nil {
+		cfg.Server = previous
+		return err
+	}
+
+	return nil
+}
