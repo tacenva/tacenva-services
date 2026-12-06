@@ -3,6 +3,8 @@ package vault
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
@@ -186,6 +188,57 @@ func (s *Service) getSotVaultChanges(
 	}
 
 	return pendingChanges, changeCount, nil
+}
+
+func (s *Service) ForceResync() error {
+	if s.context == nil {
+		return errors.New("context is nil")
+	}
+
+	if !s.context.IsRemote {
+		return errors.New("force resync is only available for remote nodes")
+	}
+
+	if s.context.SelectedSot == nil {
+		return errors.New("selected source of truth is nil")
+	}
+
+	if !s.appDeps.Client.IsReachable(
+		s.context.SelectedSot.Address,
+	) {
+		return errors.New("source of truth is unreachable")
+	}
+
+	vaultDir := s.appDeps.Config.VaultDir()
+
+	entries, err := os.ReadDir(vaultDir)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("failed to read replica vault directory: %w", err)
+	}
+
+	for _, entry := range entries {
+		path := filepath.Join(vaultDir, entry.Name())
+
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf(
+				"failed to remove replica vault data %q: %w",
+				entry.Name(),
+				err,
+			)
+		}
+	}
+
+	if err := os.MkdirAll(vaultDir, 0700); err != nil {
+		return fmt.Errorf("failed to recreate replica vault directory: %w", err)
+	}
+
+	if err := s.vaultService.ResetSync(
+		s.context.SelectedSot.ID,
+	); err != nil {
+		return err
+	}
+
+	return s.SyncVault()
 }
 
 func (s *Service) SyncVault() error {
