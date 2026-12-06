@@ -1,16 +1,11 @@
 package backup
 
 import (
-	"errors"
 	"time"
 
 	corebackup "github.com/tacenva/tacenva-core/backup"
 	"github.com/tacenva/tacenva-core/entity"
 	"github.com/tacenva/tacenva-services/app"
-)
-
-var (
-	ErrForbidden = errors.New("Forbidden")
 )
 
 type Service struct {
@@ -38,11 +33,11 @@ func (s *Service) RunBackup() error {
 		)
 	}
 
-	if err := s.backupService.Prepare(); err != nil {
+	if err := s.backupService.Prepare(s.context.AuthorizedUser); err != nil {
 		return err
 	}
 
-	_, err := s.backupService.StartBackup()
+	_, err := s.backupService.StartBackup(s.context.AuthorizedUser)
 	return err
 }
 
@@ -53,7 +48,7 @@ func (s *Service) GetBackupStatus() (string, error) {
 		)
 	}
 
-	return s.backupService.GetStatus()
+	return s.backupService.GetStatus(s.context.AuthorizedUser)
 }
 
 func (s *Service) ListCheckpoints(
@@ -68,7 +63,11 @@ func (s *Service) ListCheckpoints(
 		)
 	}
 
-	return s.backupService.List(startDate, endDate)
+	return s.backupService.List(
+		s.context.AuthorizedUser,
+		startDate,
+		endDate,
+	)
 }
 
 func (s *Service) DeleteCheckpoint(
@@ -81,7 +80,10 @@ func (s *Service) DeleteCheckpoint(
 		)
 	}
 
-	return s.backupService.DeleteCheckpoint(checkpointName)
+	return s.backupService.DeleteCheckpoint(
+		s.context.AuthorizedUser,
+		checkpointName,
+	)
 }
 
 func (s *Service) RunRestore(
@@ -94,11 +96,14 @@ func (s *Service) RunRestore(
 		)
 	}
 
-	if err := s.backupService.PrepareRestore(checkpointName); err != nil {
+	if err := s.backupService.PrepareRestore(
+		s.context.AuthorizedUser,
+		checkpointName,
+	); err != nil {
 		return err
 	}
 
-	return s.backupService.StartRestore()
+	return s.backupService.StartRestore(s.context.AuthorizedUser)
 }
 
 func (s *Service) CancelRestore() error {
@@ -108,5 +113,5 @@ func (s *Service) CancelRestore() error {
 		)
 	}
 
-	return s.backupService.CancelRestore()
+	return s.backupService.CancelRestore(s.context.AuthorizedUser)
 }
