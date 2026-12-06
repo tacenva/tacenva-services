@@ -23,34 +23,48 @@ func Setup(dev bool) (*Deps, error) {
 		return nil, err
 	}
 
-	tacenvaDB := database.New(cfg.BaseDir)
+	appDB := database.New(cfg.BaseDir)
 
-	sqliteDB, err := openSQLite(
+	coreDB, err := openSQLite(
 		cfg.Path(config.AppDBFileName),
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	if _, err := sqliteDB.DB(); err != nil {
+	if _, err := coreDB.DB(); err != nil {
 		return nil, fmt.Errorf(
-			"get sqlite database: %w",
+			"get core database: %w",
 			err,
 		)
 	}
 
-	if err := tacpassapp.Migrate(sqliteDB); err != nil {
+	if err := tacpassapp.Migrate(coreDB); err != nil {
 		return nil, err
 	}
 
-	client := api.NewClient()
+	backupDB, err := openSQLite(
+		cfg.Path(config.BackupDBFileName),
+	)
+	if err != nil {
+		return nil, err
+	}
 
+	if _, err := backupDB.DB(); err != nil {
+		return nil, fmt.Errorf(
+			"get backup database: %w",
+			err,
+		)
+	}
+
+	client := api.NewClient()
 	serverService := setupDiscovery()
 
 	deps := &Deps{
 		Config:        cfg,
-		AppDB:         tacenvaDB,
-		SqliteDB:      sqliteDB,
+		AppDB:         appDB,
+		CoreDB:        coreDB,
+		BackupDB:      backupDB,
 		Client:        client,
 		ServerService: serverService,
 	}
