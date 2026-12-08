@@ -2,11 +2,15 @@ package app
 
 import (
 	"fmt"
+	"runtime"
+	"strconv"
 
 	"github.com/tacenva/database"
+	corebackup "github.com/tacenva/tacenva-core/backup"
 	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-services/api"
 	"github.com/tacenva/tacenva-services/app/server"
+	"github.com/tacenva/tacenva-services/internal/discovery"
 	"github.com/tacenva/tacenva-services/internal/discovery/mdns"
 	"github.com/tacenva/tacenva-services/internal/discovery/vpn"
 	tacpassapp "github.com/tacenva/tacpass-core/app"
@@ -20,40 +24,56 @@ func Setup(dev bool) (*Deps, error) {
 		return nil, err
 	}
 
-	tacenvaDB := database.New(cfg.BaseDir)
+	// Apply pending restore before opening databases.
+	if err := corebackup.ApplyPendingRestore(cfg.BaseDir); err != nil {
+		return nil, fmt.Errorf(
+			"apply pending restore: %w",
+			err,
+		)
+	}
 
-	sqliteDB, err := openSQLite(
+	appDB := database.New(cfg.BaseDir)
+
+	coreDB, err := openSQLite(
 		cfg.Path(config.AppDBFileName),
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	if _, err := sqliteDB.DB(); err != nil {
+	if _, err := coreDB.DB(); err != nil {
 		return nil, fmt.Errorf(
-			"get sqlite database: %w",
+			"get core database: %w",
 			err,
 		)
 	}
 
-	if err := tacpassapp.Migrate(sqliteDB); err != nil {
+	if err := tacpassapp.Migrate(coreDB); err != nil {
 		return nil, err
 	}
 
-	client := api.NewClient()
-
-	mdnsDiscoverer := mdns.NewDiscoverer()
-	vpnDiscoverer := vpn.NewDiscoverer("tun0")
-
-	serverService := server.NewService(
-		mdnsDiscoverer,
-		vpnDiscoverer,
+	backupDB, err := openSQLite(
+		cfg.Path(config.BackupDBFileName),
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := backupDB.DB(); err != nil {
+		return nil, fmt.Errorf(
+			"get backup database: %w",
+			err,
+		)
+	}
+
+	client := api.NewClient()
+	serverService := setupDiscovery()
 
 	deps := &Deps{
 		Config:        cfg,
-		AppDB:         tacenvaDB,
-		SqliteDB:      sqliteDB,
+		AppDB:         appDB,
+		CoreDB:        coreDB,
+		BackupDB:      backupDB,
 		Client:        client,
 		ServerService: serverService,
 	}
@@ -74,4 +94,57 @@ func openSQLite(path string) (*gorm.DB, error) {
 	}
 
 	return db, nil
+}
+
+func vpnInterfaceNames() []string {
+	switch runtime.GOOS {
+	case "linux":
+		return []string{
+			"tun0",
+			"tun1",
+			"tap0",
+			"tap1",
+			"wg0",
+			"wg1",
+			"tailscale0",
+		}
+
+	case "windows":
+		return []string{
+			"OpenVPN Connect DCO Adapter",
+			"Ethernet",
+			"WireGuard Tunnel",
+			"Tailscale",
+			"ZeroTier One",
+		}
+
+	case "darwin":
+		names := []string{
+			"tun0",
+			"tap0",
+		}
+
+		for i := 0; i <= 15; i++ {
+			names = append(names, "utun"+strconv.Itoa(i))
+		}
+
+		return names
+	}
+
+	return nil
+}
+
+func setupDiscovery() *server.Service {
+	discoverers := []discovery.Discoverer{
+		mdns.NewDiscoverer(),
+	}
+
+	for _, name := range vpnInterfaceNames() {
+		discoverers = append(
+			discoverers,
+			vpn.NewDiscoverer(name),
+		)
+	}
+
+	return server.NewService(discoverers...)
 }

@@ -11,10 +11,13 @@ import (
 )
 
 type Deps struct {
-	Config   *config.Config
+	Config *config.Config
+
 	AppDB    *database.DB
-	SqliteDB *gorm.DB
-	Client   *api.Client
+	CoreDB   *gorm.DB
+	BackupDB *gorm.DB
+
+	Client *api.Client
 
 	ServerService *server.Service
 }

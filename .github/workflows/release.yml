@@ -1,0 +1,416 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - alpha
+
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  BASE_VERSION: "1.0.0"
+  GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+
+jobs:
+  release:
+    name: Create Tag & Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN }}
+          persist-credentials: true
+
+      - name: Verify branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            EXPECTED_BRANCH="alpha"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            EXPECTED_BRANCH="main"
+          else
+            echo "Error: Unsupported event: $GITHUB_EVENT_NAME"
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_NAME" != "$EXPECTED_BRANCH" ]]; then
+            echo "Error: This release must run from $EXPECTED_BRANCH."
+            echo "Current branch: $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+          echo "Verified branch: $EXPECTED_BRANCH"
+
+      - name: Fetch all tags
+        run: git fetch --force --tags
+
+      - name: Generate next version
+        id: version
+        shell: bash
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            TARGET_BRANCH="alpha"
+            IS_PRERELEASE="true"
+
+            PREFIX="v${BASE_VERSION}-alpha"
+
+            LAST_TAG=$(git tag --list "${PREFIX}.*" \
+              --sort=-version:refname | head -n 1)
+
+            if [[ -z "$LAST_TAG" ]]; then
+              NEXT=1
+            else
+              LAST_NUMBER="${LAST_TAG##*.}"
+
+              if [[ ! "$LAST_NUMBER" =~ ^[0-9]+$ ]]; then
+                echo "Invalid tag: $LAST_TAG"
+                exit 1
+              fi
+
+              NEXT=$((LAST_NUMBER + 1))
+            fi
+
+            NEW_TAG="${PREFIX}.${NEXT}"
+
+          else
+            TARGET_BRANCH="main"
+            IS_PRERELEASE="false"
+
+            LAST_TAG=$(git tag --list \
+              | awk '/^v[1-9][0-9]*\.[0-9]+\.[0-9]+$/ { print }' \
+              | sort -V \
+              | tail -n 1)
+
+            if [[ -z "$LAST_TAG" ]]; then
+              MAJOR=1
+              MINOR=0
+              PATCH=0
+              PREVIOUS_TAG=""
+            else
+              VERSION="${LAST_TAG#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+              PREVIOUS_TAG="$LAST_TAG"
+
+              case "$BUMP" in
+                minor)
+                  MINOR=$((MINOR + 1))
+                  PATCH=0
+                  ;;
+                patch)
+                  PATCH=$((PATCH + 1))
+                  ;;
+                *)
+                  echo "Invalid version increment: $BUMP"
+                  exit 1
+                  ;;
+              esac
+            fi
+
+            NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            PREVIOUS_TAG="$LAST_TAG"
+          fi
+
+          if git ls-remote --exit-code --tags origin \
+            "refs/tags/${NEW_TAG}" >/dev/null 2>&1; then
+            echo "Error: Tag already exists: $NEW_TAG"
+            exit 1
+          fi
+
+          echo "tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=$PREVIOUS_TAG" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+          echo "Next release: $NEW_TAG"
+          echo "Previous release: ${PREVIOUS_TAG:-none}"
+          echo "Target branch: $TARGET_BRANCH"
+          echo "Pre-release: $IS_PRERELEASE"
+
+      - name: Verify token permissions
+        run: |
+          echo "Authenticated as:"
+          gh api user --jq '.login'
+
+          echo "Repository permissions:"
+          gh api "repos/${GITHUB_REPOSITORY}" \
+            --jq '.permissions'
+
+      - name: Create Git tag
+        env:
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git fetch --force --tags
+
+          if git ls-remote --exit-code --tags origin \
+            "refs/tags/${NEW_TAG}" >/dev/null 2>&1; then
+            echo "Tag already exists: ${NEW_TAG}"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "$NEW_TAG" -m "Release $NEW_TAG"
+          git push origin "$NEW_TAG"
+
+      - name: Create GitHub Release
+        uses: actions/github-script@v7
+        env:
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
+          IS_PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        with:
+          github-token: ${{ secrets.RELEASE_TOKEN }}
+          script: |
+            const { execFileSync } = require('node:child_process');
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const repositoryUrl = `https://github.com/${owner}/${repo}`;
+
+            const currentTag = process.env.NEW_TAG;
+            const previousTag = process.env.PREVIOUS_TAG || null;
+            const isPrerelease = process.env.IS_PRERELEASE === 'true';
+
+            const categories = {
+              Features: ['feat', 'init'],
+              Fixes: ['fix', 'patch', 'rev', 'fixing'],
+              Reverts: ['revert'],
+              Maintenance: ['chore'],
+            };
+
+            const categoryOrder = [
+              'Features',
+              'Fixes',
+              'Reverts',
+              'Maintenance',
+            ];
+
+            const contributorCache = new Map();
+
+            function categorize(commit) {
+              const match = commit.subject.match(
+                /^([a-z]+)(?:\([^)]*\))?!?:\s*(.*)$/i
+              );
+
+              if (!match) {
+                return null;
+              }
+
+              const prefix = match[1].toLowerCase();
+
+              return (
+                Object.entries(categories).find(([, prefixes]) =>
+                  prefixes.includes(prefix)
+                )?.[0] || null
+              );
+            }
+
+            function getCommits(range) {
+              const output = execFileSync(
+                'git',
+                [
+                  'log',
+                  '--no-merges',
+                  '--reverse',
+                  '--format=%H%x1f%s%x1f%an%x1e',
+                  range,
+                ],
+                { encoding: 'utf8' }
+              );
+
+              return output
+                .split('\x1e')
+                .filter(Boolean)
+                .map((entry) => {
+                  const [sha, subject, authorName] =
+                    entry.trim().split('\x1f');
+
+                  return {
+                    sha,
+                    subject: subject || '',
+                    authorName: authorName || '',
+                  };
+                });
+            }
+
+            async function getContributor(commit) {
+              if (contributorCache.has(commit.sha)) {
+                return contributorCache.get(commit.sha);
+              }
+
+              try {
+                const { data } = await github.rest.repos.getCommit({
+                  owner,
+                  repo,
+                  ref: commit.sha,
+                });
+
+                const contributor = data.author
+                  ? {
+                      name: data.author.login,
+                      url: `https://github.com/${data.author.login}`,
+                      avatar: data.author.avatar_url,
+                    }
+                  : null;
+
+                contributorCache.set(commit.sha, contributor);
+
+                return contributor;
+              } catch (error) {
+                core.warning(
+                  `Could not identify contributor for ${commit.sha}: ${error.message}`
+                );
+
+                contributorCache.set(commit.sha, null);
+
+                return null;
+              }
+            }
+
+            async function formatReleaseNotes(commits) {
+              const grouped = {};
+              const contributors = new Map();
+
+              for (const commit of commits) {
+                const contributor = await getContributor(commit);
+
+                if (contributor && !contributors.has(contributor.name)) {
+                  contributors.set(contributor.name, contributor);
+                }
+
+                const category = categorize(commit);
+
+                if (!category) {
+                  continue;
+                }
+
+                const message = commit.subject
+                  .replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/i, '')
+                  .trim();
+
+                if (!message || message === '()') {
+                  continue;
+                }
+
+                if (!grouped[category]) {
+                  grouped[category] = [];
+                }
+
+                grouped[category].push(
+                  `- ${message} ([${commit.sha.slice(0, 7)}](${repositoryUrl}/commit/${commit.sha}))`
+                );
+              }
+
+              const sections = categoryOrder
+                .filter((category) => grouped[category]?.length)
+                .map((category) => {
+                  return [
+                    `### ${category}`,
+                    '',
+                    ...grouped[category],
+                  ].join('\n');
+                });
+
+              const contributorList = [...contributors.values()]
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((contributor) => {
+                  return `<div align="left" style="display:inline-block; margin:8px;">
+                    <a href="${contributor.url}">
+                      <img src="${contributor.avatar}&size=64" width="64" height="64" alt="${contributor.name}" />
+                      <br />
+                      <sub>${contributor.name}</sub>
+                    </a>
+                  </div>`;
+                });
+
+              const fullChangelogUrl = previousTag
+                ? `${repositoryUrl}/compare/${previousTag}...${currentTag}`
+                : `${repositoryUrl}/commits/${currentTag}`;
+
+              return [
+                '## Changelog',
+                '',
+                sections.length
+                  ? sections.join('\n\n')
+                  : 'No categorized changes recorded for this release.',
+                '',
+                '## Contributors',
+                '',
+                contributorList.length
+                  ? `<p align="left">${contributorList.join('')}</p>`
+                  : 'No identified contributors.',
+                '',
+                `**Full Changelog**: [${previousTag ? `${previousTag}...${currentTag}` : currentTag}](${fullChangelogUrl})`,
+              ].join('\n');
+            }
+
+            core.info(`Generating release notes for ${currentTag}...`);
+
+            const range = previousTag
+              ? `${previousTag}..${currentTag}`
+              : currentTag;
+
+            const commits = getCommits(range);
+
+            core.info(`Found ${commits.length} commits.`);
+
+            const body = await formatReleaseNotes(commits);
+
+            const { data: release } =
+              await github.rest.repos.createRelease({
+                owner,
+                repo,
+                tag_name: currentTag,
+                name: currentTag,
+                body,
+                draft: false,
+                prerelease: isPrerelease,
+              });
+
+            core.info(`Created release: ${release.html_url}`);
+
+      - name: Release summary
+        env:
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+          TARGET_BRANCH: ${{ steps.version.outputs.target_branch }}
+          IS_PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            RELEASE_TYPE="Pre-release"
+            TITLE="Alpha Release Created"
+          else
+            RELEASE_TYPE="Stable Release"
+            TITLE="Stable Release Created"
+          fi
+
+          echo "## $TITLE" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Version:** $NEW_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Branch:** $TARGET_BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Type:** $RELEASE_TYPE" >> "$GITHUB_STEP_SUMMARY"
