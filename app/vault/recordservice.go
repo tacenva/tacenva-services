@@ -7,15 +7,17 @@ import (
 	"github.com/tacenva/database"
 	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-core/genericerror"
-	operationsEntity "github.com/tacenva/tacenva-services/entity"
 	"github.com/tacenva/tacpass-core/contract"
-	coreEntity "github.com/tacenva/tacpass-core/entity"
+
+	tacenvacontract "github.com/tacenva/tacenva-core/contract"
+	operationentity "github.com/tacenva/tacenva-services/entity"
+	tacpassentity "github.com/tacenva/tacpass-core/entity"
 )
 
 func (s *Service) AppendRecord(
-	vault *coreEntity.Vault,
-	record *coreEntity.VaultRecord,
-) (*coreEntity.VaultRecord, error) {
+	vault *tacpassentity.Vault,
+	record *tacpassentity.VaultRecord,
+) (*tacpassentity.VaultRecord, error) {
 	if err := genericerror.ValidateRequired(map[string]any{
 		"vault":                    vault,
 		"vault id":                 vault.ID,
@@ -68,7 +70,7 @@ func (s *Service) AppendRecord(
 
 	record.ID = recordID
 
-	if s.context.SelectedSot.SyncMode == operationsEntity.SyncModeAuto {
+	if s.context.SelectedSot.SyncMode == operationentity.SyncModeAuto {
 		err = s.SyncRecord(vault)
 		if err != nil {
 			return nil, err
@@ -78,9 +80,9 @@ func (s *Service) AppendRecord(
 }
 
 func (s *Service) UpdateRecord(
-	vault *coreEntity.Vault,
-	record *coreEntity.VaultRecord,
-) (*coreEntity.VaultRecord, error) {
+	vault *tacpassentity.Vault,
+	record *tacpassentity.VaultRecord,
+) (*tacpassentity.VaultRecord, error) {
 	if err := genericerror.ValidateRequired(map[string]any{
 		"vault":                    vault,
 		"record":                   record,
@@ -146,7 +148,7 @@ func (s *Service) UpdateRecord(
 		}
 	}
 
-	if s.context.SelectedSot.SyncMode == operationsEntity.SyncModeAuto {
+	if s.context.SelectedSot.SyncMode == operationentity.SyncModeAuto {
 		err = s.SyncRecord(vault)
 		if err != nil {
 			return nil, err
@@ -157,8 +159,8 @@ func (s *Service) UpdateRecord(
 }
 
 func (s *Service) DeleteRecord(
-	vault *coreEntity.Vault,
-	record *coreEntity.VaultRecord,
+	vault *tacpassentity.Vault,
+	record *tacpassentity.VaultRecord,
 ) error {
 	if err := genericerror.ValidateRequired(map[string]any{
 		"vault":                    vault,
@@ -192,7 +194,7 @@ func (s *Service) DeleteRecord(
 		}
 	}
 
-	if s.context.SelectedSot.SyncMode == operationsEntity.SyncModeAuto {
+	if s.context.SelectedSot.SyncMode == operationentity.SyncModeAuto {
 		err := s.SyncRecord(vault)
 		if err != nil {
 			return err
@@ -203,7 +205,7 @@ func (s *Service) DeleteRecord(
 }
 
 func (s *Service) SyncRecord(
-	vault *coreEntity.Vault,
+	vault *tacpassentity.Vault,
 ) error {
 	// startedAt := time.Now()
 
@@ -245,7 +247,7 @@ func (s *Service) SyncRecord(
 
 	// log.Printf("[SyncRecord] getting remote record changes")
 
-	clientChanges, clientChangeTotal, err := s.getClientRecordChanges(
+	clientChanges, clientChangeMetadata, err := s.getClientRecordChanges(
 		vault.ID,
 		lastChangeID,
 	)
@@ -255,8 +257,8 @@ func (s *Service) SyncRecord(
 	}
 
 	remoteCount := int64(0)
-	if clientChangeTotal != nil {
-		remoteCount = clientChangeTotal.Count
+	if clientChangeMetadata != nil {
+		remoteCount = clientChangeMetadata.Count
 	}
 
 	// log.Printf(
@@ -269,8 +271,10 @@ func (s *Service) SyncRecord(
 	err = s.appDeps.Client.SyncRecords(
 		s.context.SelectedSot.Address,
 		vault.ID,
-		lastChangeID,
-		int(remoteCount),
+		&tacenvacontract.ChangeMetadata{
+			Count: remoteCount,
+			ChangeID: lastChangeID,
+		},
 		localChanges,
 	)
 	if err != nil {
@@ -323,16 +327,18 @@ func (s *Service) getLocalRecordChanges(
 	}
 
 	return s.vaultrecordService.Local.GetChangesAfter(
-		lastChangeID,
-		changeCount,
+		&tacenvacontract.ChangeMetadata{
+			Count:    changeCount,
+			ChangeID: lastChangeID,
+		},
 	)
 }
 
 func (s *Service) getClientRecordChanges(
 	vaultID string,
 	lastChangeID string,
-) (*contract.PendingVaultRecordChange, *contract.PendingTotalChanges, error) {
-	changeCount, err := s.appDeps.Client.GetRecordChangesCount(
+) (*contract.PendingVaultRecordChange, *tacenvacontract.ChangeMetadata, error) {
+	changeMetadata, err := s.appDeps.Client.GetRecordChangesCount(
 		s.context.SelectedSot.Address,
 		vaultID,
 		lastChangeID,
@@ -341,25 +347,24 @@ func (s *Service) getClientRecordChanges(
 		return nil, nil, err
 	}
 
-	if changeCount.Count == 0 {
-		return nil, changeCount, nil
+	if changeMetadata.Count == 0 {
+		return nil, changeMetadata, nil
 	}
 
 	pendingChanges, err := s.appDeps.Client.GetRecordChanges(
 		s.context.SelectedSot.Address,
 		vaultID,
-		lastChangeID,
-		int(changeCount.Count),
+		changeMetadata,
 	)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return pendingChanges, changeCount, nil
+	return pendingChanges, changeMetadata, nil
 }
 
 func (s *Service) SelectVault(
-	vault *coreEntity.Vault,
+	vault *tacpassentity.Vault,
 	wrappedVaultKey string,
 ) error {
 	if err := genericerror.ValidateRequired(map[string]any{
@@ -441,11 +446,11 @@ func (s *Service) SelectVault(
 }
 
 func (s *Service) ListRecord(
-	vault *coreEntity.Vault,
-) ([]coreEntity.VaultRecord, bool, error) {
-	var records []coreEntity.VaultRecord
+	vault *tacpassentity.Vault,
+) ([]tacpassentity.VaultRecord, bool, error) {
+	var records []tacpassentity.VaultRecord
 
-	withError := func(err error, hasChanges bool) ([]coreEntity.VaultRecord, bool, error) {
+	withError := func(err error, hasChanges bool) ([]tacpassentity.VaultRecord, bool, error) {
 		return records, hasChanges, err
 	}
 
@@ -480,7 +485,7 @@ func (s *Service) ListRecord(
 	}
 
 	switch s.context.SelectedSot.SyncMode {
-	case operationsEntity.SyncModeAuto:
+	case operationentity.SyncModeAuto:
 		// log.Printf("[ListRecord] starting automatic sync: vault_id=%s", vault.ID)
 
 		if err := s.SyncRecord(vault); err != nil {
@@ -497,7 +502,7 @@ func (s *Service) ListRecord(
 		// log.Printf("[ListRecord] automatic sync completed: vault_id=%s, records=%d", vault.ID, len(records))
 		return withError(nil, false)
 
-	case operationsEntity.SyncModeManual:
+	case operationentity.SyncModeManual:
 		// log.Printf("[ListRecord] checking manual sync changes: vault_id=%s", vault.ID)
 
 		lastChangeID, err := s.vaultrecordService.Local.GetSyncLatestChangeId()

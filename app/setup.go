@@ -14,6 +14,7 @@ import (
 	"github.com/tacenva/tacenva-services/internal/discovery/mdns"
 	"github.com/tacenva/tacenva-services/internal/discovery/vpn"
 	tacpassapp "github.com/tacenva/tacpass-core/app"
+	tacvarsapp "github.com/tacenva/tacvars-core/app"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -49,6 +50,10 @@ func Setup(dev bool) (*Deps, error) {
 	}
 
 	if err := tacpassapp.Migrate(coreDB); err != nil {
+		return nil, err
+	}
+
+	if err := tacvarsapp.Migrate(coreDB); err != nil {
 		return nil, err
 	}
 

@@ -9,11 +9,13 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
-	tacenvaentity "github.com/tacenva/tacenva-core/entity"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/util/keyring"
-	operationsEntity "github.com/tacenva/tacenva-services/entity"
 	"github.com/tacenva/tacpass-core/contract"
+
+	tacenvacontract "github.com/tacenva/tacenva-core/contract"
+	tacenvaentity "github.com/tacenva/tacenva-core/entity"
+	operationsentity "github.com/tacenva/tacenva-services/entity"
 	tacpassentity "github.com/tacenva/tacpass-core/entity"
 	vaultCore "github.com/tacenva/tacpass-core/vault"
 	vaultrecordCore "github.com/tacenva/tacpass-core/vaultrecord"
@@ -79,12 +81,12 @@ func (s *Service) List() ([]tacpassentity.Vault, bool, error) {
 	}
 
 	switch s.context.SelectedSot.SyncMode {
-	case operationsEntity.SyncModeAuto:
+	case operationsentity.SyncModeAuto:
 		err = s.SyncVault()
 
 		return vaultList, err != nil, err
 
-	case operationsEntity.SyncModeManual:
+	case operationsentity.SyncModeManual:
 		lastChangeID, err := s.vaultService.GetSyncLatestChangeID(
 			s.context.SelectedSot.ID,
 		)
@@ -92,7 +94,7 @@ func (s *Service) List() ([]tacpassentity.Vault, bool, error) {
 			return vaultList, false, err
 		}
 
-		replicaTotalChanges, err := s.vaultService.Replica.GetChangeCount(
+		replicaChangeMetadata, err := s.vaultService.Replica.GetChangeCount(
 			s.context.SelectedSot.ID,
 			lastChangeID,
 		)
@@ -100,7 +102,7 @@ func (s *Service) List() ([]tacpassentity.Vault, bool, error) {
 			return vaultList, false, err
 		}
 
-		if replicaTotalChanges == nil {
+		if replicaChangeMetadata == nil {
 			return vaultList, false, fmt.Errorf(
 				"replica change count is nil",
 			)
@@ -114,7 +116,7 @@ func (s *Service) List() ([]tacpassentity.Vault, bool, error) {
 			return vaultList, false, err
 		}
 
-		needSync := (replicaTotalChanges.Count + sotChangeCount.Count) > 0
+		needSync := (replicaChangeMetadata.Count + sotChangeCount.Count) > 0
 
 		return vaultList, needSync, nil
 
@@ -145,7 +147,7 @@ func collectUniqueGroupIDs(changeDataList map[string]contract.VaultChangeData) [
 func (s *Service) getReplicaVaultChanges(
 	lastChangeID string,
 ) (*contract.PendingVaultChange, error) {
-	pendingCount, err := s.vaultService.Replica.GetChangeCount(
+	replicaChangeMetadata, err := s.vaultService.Replica.GetChangeCount(
 		s.context.SelectedSot.ID,
 		lastChangeID,
 	)
@@ -153,21 +155,20 @@ func (s *Service) getReplicaVaultChanges(
 		return nil, err
 	}
 
-	if pendingCount.Count == 0 {
+	if replicaChangeMetadata.Count == 0 {
 		return nil, nil
 	}
 
 	return s.vaultService.Replica.GetChangesAfter(
 		s.context.SelectedSot.ID,
-		lastChangeID,
-		pendingCount.Count,
+		replicaChangeMetadata,
 	)
 }
 
 func (s *Service) getSotVaultChanges(
 	lastChangeID string,
-) (*contract.PendingVaultChange, *contract.PendingTotalChanges, error) {
-	changeCount, err := s.appDeps.Client.GetVaultChangesCount(
+) (*contract.PendingVaultChange, *tacenvacontract.ChangeMetadata, error) {
+	changeMetadata, err := s.appDeps.Client.GetVaultChangesCount(
 		s.context.SelectedSot.Address,
 		lastChangeID,
 	)
@@ -175,20 +176,19 @@ func (s *Service) getSotVaultChanges(
 		return nil, nil, err
 	}
 
-	if changeCount.Count == 0 {
-		return nil, changeCount, nil
+	if changeMetadata.Count == 0 {
+		return nil, changeMetadata, nil
 	}
 
 	pendingChanges, err := s.appDeps.Client.GetVaultChanges(
 		s.context.SelectedSot.Address,
-		lastChangeID,
-		int(changeCount.Count),
+		changeMetadata,
 	)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return pendingChanges, changeCount, nil
+	return pendingChanges, changeMetadata, nil
 }
 
 func (s *Service) ForceResync() error {
@@ -257,7 +257,7 @@ func (s *Service) SyncVault() error {
 		return err
 	}
 
-	sotChanges, sotChangeTotal, err := s.getSotVaultChanges(lastChangeID)
+	sotChanges, sotChangeMetadata, err := s.getSotVaultChanges(lastChangeID)
 	if err != nil {
 		return err
 	}
@@ -307,8 +307,11 @@ func (s *Service) SyncVault() error {
 
 		appliedOnSot, err = s.appDeps.Client.SyncVault(
 			s.context.SelectedSot.Address,
-			lastChangeID,
-			int(sotChangeTotal.Count),
+			sotChangeMetadata,
+			// &tacenvacontract.ChangeMetadata{
+			// 	Count:    sotChangeMetadata.Count,
+			// 	ChangeID: lastChangeID,
+			// },
 			replicaChanges,
 		)
 		if err != nil {
@@ -394,7 +397,7 @@ func (s *Service) CreateVault(
 		return err
 	}
 
-	if s.context.SelectedSot.SyncMode == operationsEntity.SyncModeAuto {
+	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
 		err = s.SyncVault()
 	}
 
@@ -445,7 +448,7 @@ func (s *Service) UpdateVault(
 		return err
 	}
 
-	if s.context.SelectedSot.SyncMode == operationsEntity.SyncModeAuto {
+	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
 		if err = s.SyncVault(); err != nil {
 			return err
 		}
@@ -491,7 +494,7 @@ func (s *Service) DeleteVault(
 		return err
 	}
 
-	if s.context.SelectedSot.SyncMode == operationsEntity.SyncModeAuto {
+	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
 		err = s.SyncVault()
 		if err != nil {
 			return err

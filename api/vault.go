@@ -9,20 +9,20 @@ import (
 	"strconv"
 	"strings"
 
+	tacenvacontract "github.com/tacenva/tacenva-core/contract"
 	tacenvaentity "github.com/tacenva/tacenva-core/entity"
 	tacpasscontract "github.com/tacenva/tacpass-core/contract"
 )
 
 func (c *Client) GetVaultChanges(
 	address string,
-	startChangeID string,
-	limit int,
+	changeMetadata *tacenvacontract.ChangeMetadata,
 ) (*tacpasscontract.PendingVaultChange, error) {
 	var pendingChange tacpasscontract.PendingVaultChange
 	path := withSyncQuery(
 		"/vault/changes",
-		startChangeID,
-		limit,
+		changeMetadata.ChangeID,
+		int(changeMetadata.Count),
 	)
 
 	if err := c.Get(
@@ -42,8 +42,8 @@ func (c *Client) GetVaultChanges(
 func (c *Client) GetVaultChangesCount(
 	address string,
 	startChangeID string,
-) (*tacpasscontract.PendingTotalChanges, error) {
-	var pendingTotalChanges tacpasscontract.PendingTotalChanges
+) (*tacenvacontract.ChangeMetadata, error) {
+	var changeMetadata tacenvacontract.ChangeMetadata
 	path := withStartChangeID(
 		"/vault/changes/count",
 		startChangeID,
@@ -52,7 +52,7 @@ func (c *Client) GetVaultChangesCount(
 	if err := c.Get(
 		address,
 		path,
-		&pendingTotalChanges,
+		&changeMetadata,
 	); err != nil {
 		return nil, fmt.Errorf(
 			"vault: %w",
@@ -60,19 +60,18 @@ func (c *Client) GetVaultChangesCount(
 		)
 	}
 
-	return &pendingTotalChanges, nil
+	return &changeMetadata, nil
 }
 
 func (c *Client) SyncVault(
 	address string,
-	startChangeID string,
-	limit int,
+	changeMetadata *tacenvacontract.ChangeMetadata,
 	changes any,
 ) (*tacpasscontract.PendingVaultChange, error) {
 	path := withSyncQuery(
 		"/vault/sync",
-		startChangeID,
-		limit,
+		changeMetadata.ChangeID,
+		int(changeMetadata.Count),
 	)
 
 	var successList tacpasscontract.PendingVaultChange
@@ -130,8 +129,7 @@ func (c *Client) StoreRecordBlob(
 func (c *Client) GetRecordChanges(
 	address string,
 	vaultID string,
-	startChangeID string,
-	limit int,
+	changeMetadata *tacenvacontract.ChangeMetadata,
 ) (*tacpasscontract.PendingVaultRecordChange, error) {
 	var pendingChange tacpasscontract.PendingVaultRecordChange
 	path := fmt.Sprintf(
@@ -141,8 +139,8 @@ func (c *Client) GetRecordChanges(
 
 	path = withSyncQuery(
 		path,
-		startChangeID,
-		limit,
+		changeMetadata.ChangeID,
+		int(changeMetadata.Count),
 	)
 
 	if err := c.Get(
@@ -163,8 +161,8 @@ func (c *Client) GetRecordChangesCount(
 	address string,
 	vaultID string,
 	startChangeID string,
-) (*tacpasscontract.PendingTotalChanges, error) {
-	var pendingTotalChanges tacpasscontract.PendingTotalChanges
+) (*tacenvacontract.ChangeMetadata, error) {
+	var changeMetadata tacenvacontract.ChangeMetadata
 	path := fmt.Sprintf(
 		"/vault/%s/record/changes/count",
 		vaultID,
@@ -178,7 +176,7 @@ func (c *Client) GetRecordChangesCount(
 	if err := c.Get(
 		address,
 		path,
-		&pendingTotalChanges,
+		&changeMetadata,
 	); err != nil {
 		return nil, fmt.Errorf(
 			"vault: %w",
@@ -186,14 +184,13 @@ func (c *Client) GetRecordChangesCount(
 		)
 	}
 
-	return &pendingTotalChanges, nil
+	return &changeMetadata, nil
 }
 
 func (c *Client) SyncRecords(
 	address string,
 	vaultID string,
-	startChangeID string,
-	limit int,
+	changeMetadata *tacenvacontract.ChangeMetadata,
 	changes any,
 ) error {
 	path := fmt.Sprintf(
@@ -203,8 +200,8 @@ func (c *Client) SyncRecords(
 
 	path = withSyncQuery(
 		path,
-		startChangeID,
-		limit,
+		changeMetadata.ChangeID,
+		int(changeMetadata.Count),
 	)
 
 	err := c.Post(
