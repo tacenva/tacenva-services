@@ -1,4 +1,4 @@
-package project
+package service
 
 import (
 	"errors"
@@ -17,7 +17,7 @@ import (
 	tacenvaentity "github.com/tacenva/tacenva-core/entity"
 	operationsentity "github.com/tacenva/tacenva-services/entity"
 	tacvarsentity "github.com/tacenva/tacvars-core/entity"
-	projectcore "github.com/tacenva/tacvars-core/project"
+	servicecore "github.com/tacenva/tacvars-core/service"
 )
 
 var (
@@ -28,42 +28,42 @@ type Service struct {
 	appDeps *app.Deps
 	context *app.Context
 
-	projectService *projectcore.Service
+	serviceService *servicecore.Service
 }
 
 func NewService(
 	appDeps *app.Deps,
 	context *app.Context,
-	projectService *projectcore.Service,
+	serviceService *servicecore.Service,
 	sotService *sourceoftruth.Service,
 ) *Service {
 	return &Service{
 		appDeps:        appDeps,
 		context:        context,
-		projectService: projectService,
+		serviceService: serviceService,
 	}
 }
 
-func (s *Service) List() ([]tacvarsentity.Project, bool, error) {
+func (s *Service) List() ([]tacvarsentity.Service, bool, error) {
 	var (
-		projectList []tacvarsentity.Project
+		serviceList []tacvarsentity.Service
 		err         error
 	)
 
 	if !s.context.IsRemote {
-		projectList, err = s.projectService.Sot.List(
+		serviceList, err = s.serviceService.Sot.List(
 			s.context.AuthorizedUser,
 		)
 		if err != nil {
 			return nil, false, err
 		}
 
-		return projectList, false, nil
+		return serviceList, false, nil
 	}
 
 	// debug.LogJSON("selected sot", s.context.SelectedSot)
 
-	projectList, err = s.projectService.Replica.List(
+	serviceList, err = s.serviceService.Replica.List(
 		s.context.SelectedSot.AccessGroup.ID,
 	)
 	if err != nil {
@@ -73,60 +73,60 @@ func (s *Service) List() ([]tacvarsentity.Project, bool, error) {
 	if !s.appDeps.Client.IsReachable(
 		s.context.SelectedSot.Address,
 	) {
-		return projectList, false, nil
+		return serviceList, false, nil
 	}
 
 	switch s.context.SelectedSot.SyncMode {
 	case operationsentity.SyncModeAuto:
-		err = s.SyncProject()
+		err = s.SyncService()
 
-		return projectList, err != nil, err
+		return serviceList, err != nil, err
 
 	case operationsentity.SyncModeManual:
-		lastChangeID, err := s.projectService.GetSyncLatestChangeID(
+		lastChangeID, err := s.serviceService.GetSyncLatestChangeID(
 			s.context.SelectedSot.ID,
 		)
 		if err != nil {
-			return projectList, false, err
+			return serviceList, false, err
 		}
 
-		replicaChangeMetadata, err := s.projectService.Replica.GetChangeCount(
+		replicaChangeMetadata, err := s.serviceService.Replica.GetChangeCount(
 			s.context.SelectedSot.ID,
 			lastChangeID,
 		)
 		if err != nil {
-			return projectList, false, err
+			return serviceList, false, err
 		}
 
 		if replicaChangeMetadata == nil {
-			return projectList, false, fmt.Errorf(
+			return serviceList, false, fmt.Errorf(
 				"replica change count is nil",
 			)
 		}
 
-		// sotChangeCount, err := s.appDeps.Client.GetProjectChangesCount(
+		// sotChangeCount, err := s.appDeps.Client.GetServiceChangesCount(
 		// 	s.context.SelectedSot.Address,
 		// 	lastChangeID,
 		// )
 		// if err != nil {
-		// 	return projectList, false, err
+		// 	return serviceList, false, err
 		// }
 
 		// needSync := (replicaChangeMetadata.Count + sotChangeCount.Count) > 0
 		needSync := true
 
-		return projectList, needSync, nil
+		return serviceList, needSync, nil
 
 	default:
 		return nil, false, nil
 	}
 }
 
-func collectUniqueGroupIDs(changeDataList map[string]contract.ProjectChangeData) []string {
+func collectUniqueGroupIDs(changeDataList map[string]contract.ServiceChangeData) []string {
 	groupIDSet := make(map[string]struct{})
 
-	for projectID := range changeDataList {
-		groupIDs := changeDataList[projectID].Project.GroupIDs
+	for serviceID := range changeDataList {
+		groupIDs := changeDataList[serviceID].Service.GroupIDs
 		for _, groupID := range groupIDs {
 			groupIDSet[groupID] = struct{}{}
 
@@ -141,10 +141,10 @@ func collectUniqueGroupIDs(changeDataList map[string]contract.ProjectChangeData)
 	return groupIDs
 }
 
-func (s *Service) getReplicaProjectChanges(
+func (s *Service) getReplicaServiceChanges(
 	lastChangeID string,
-) (*contract.PendingProjectChange, error) {
-	replicaChangeMetadata, err := s.projectService.Replica.GetChangeCount(
+) (*contract.PendingServiceChange, error) {
+	replicaChangeMetadata, err := s.serviceService.Replica.GetChangeCount(
 		s.context.SelectedSot.ID,
 		lastChangeID,
 	)
@@ -156,16 +156,16 @@ func (s *Service) getReplicaProjectChanges(
 		return nil, nil
 	}
 
-	return s.projectService.Replica.GetChangesAfter(
+	return s.serviceService.Replica.GetChangesAfter(
 		s.context.SelectedSot.ID,
 		replicaChangeMetadata,
 	)
 }
 
-func (s *Service) getSotProjectChanges(
+func (s *Service) getSotServiceChanges(
 	lastChangeID string,
-) (*contract.PendingProjectChange, *tacenvacontract.ChangeMetadata, error) {
-	// changeMetadata, err := s.appDeps.Client.GetProjectChangesCount(
+) (*contract.PendingServiceChange, *tacenvacontract.ChangeMetadata, error) {
+	// changeMetadata, err := s.appDeps.Client.GetServiceChangesCount(
 	// 	s.context.SelectedSot.Address,
 	// 	lastChangeID,
 	// )
@@ -177,7 +177,7 @@ func (s *Service) getSotProjectChanges(
 	// 	return nil, changeMetadata, nil
 	// }
 
-	// pendingChanges, err := s.appDeps.Client.GetProjectChanges(
+	// pendingChanges, err := s.appDeps.Client.GetServiceChanges(
 	// 	s.context.SelectedSot.Address,
 	// 	changeMetadata,
 	// )
@@ -208,66 +208,66 @@ func (s *Service) ForceResync() error {
 		return errors.New("source of truth is unreachable")
 	}
 
-	projectDir := s.appDeps.Config.ProjectDir()
+	serviceDir := s.appDeps.Config.ServiceDir()
 
-	entries, err := os.ReadDir(projectDir)
+	entries, err := os.ReadDir(serviceDir)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("failed to read replica project directory: %w", err)
+		return fmt.Errorf("failed to read replica service directory: %w", err)
 	}
 
 	for _, entry := range entries {
-		path := filepath.Join(projectDir, entry.Name())
+		path := filepath.Join(serviceDir, entry.Name())
 
 		if err := os.RemoveAll(path); err != nil {
 			return fmt.Errorf(
-				"failed to remove replica project data %q: %w",
+				"failed to remove replica service data %q: %w",
 				entry.Name(),
 				err,
 			)
 		}
 	}
 
-	if err := os.MkdirAll(projectDir, 0700); err != nil {
-		return fmt.Errorf("failed to recreate replica project directory: %w", err)
+	if err := os.MkdirAll(serviceDir, 0700); err != nil {
+		return fmt.Errorf("failed to recreate replica service directory: %w", err)
 	}
 
-	if err := s.projectService.ResetSync(
+	if err := s.serviceService.ResetSync(
 		s.context.SelectedSot.ID,
 	); err != nil {
 		return err
 	}
 
-	return s.SyncProject()
+	return s.SyncService()
 }
 
-func (s *Service) SyncProject() error {
+func (s *Service) SyncService() error {
 	if !s.context.IsRemote {
 		return nil
 	}
 
-	lastChangeID, err := s.projectService.GetSyncLatestChangeID(s.context.SelectedSot.ID)
+	lastChangeID, err := s.serviceService.GetSyncLatestChangeID(s.context.SelectedSot.ID)
 	if err != nil {
 		return err
 	}
 
-	replicaChanges, err := s.getReplicaProjectChanges(lastChangeID)
+	replicaChanges, err := s.getReplicaServiceChanges(lastChangeID)
 	if err != nil {
 		return err
 	}
 
-	sotChanges, _, err := s.getSotProjectChanges(lastChangeID)
+	sotChanges, _, err := s.getSotServiceChanges(lastChangeID)
 	if err != nil {
 		return err
 	}
 
-	// sotChanges, sotChangeMetadata, err := s.getSotProjectChanges(lastChangeID)
+	// sotChanges, sotChangeMetadata, err := s.getSotServiceChanges(lastChangeID)
 	// if err != nil {
 	// 	return err
 	// }
 
-	var appliedOnSot *contract.PendingProjectChange
+	var appliedOnSot *contract.PendingServiceChange
 	if replicaChanges != nil {
-		groupIDs := collectUniqueGroupIDs(replicaChanges.ProjectChangeDataList)
+		groupIDs := collectUniqueGroupIDs(replicaChanges.ServiceChangeDataList)
 		publicKeyOfGroups, err := s.appDeps.Client.PublicKeyOfGroups(
 			s.context.SelectedSot.Address,
 			groupIDs,
@@ -276,39 +276,39 @@ func (s *Service) SyncProject() error {
 			return err
 		}
 		writerGroupKeyPair := s.context.SelectedSot.AccessGroup.KeyPair
-		for projectID := range replicaChanges.ProjectChangeDataList {
-			projectChangeData := replicaChanges.ProjectChangeDataList[projectID]
-			projectData := projectChangeData.Project
-			if len(projectData.GroupIDs) == 0 {
+		for serviceID := range replicaChanges.ServiceChangeDataList {
+			serviceChangeData := replicaChanges.ServiceChangeDataList[serviceID]
+			serviceData := serviceChangeData.Service
+			if len(serviceData.GroupIDs) == 0 {
 				continue
 			}
 
-			unwrappedProjectKey, err := writerGroupKeyPair.Open(projectData.WrappedKey)
+			unwrappedServiceKey, err := writerGroupKeyPair.Open(serviceData.WrappedKey)
 			if err != nil {
 				return err
 			}
 
-			for _, groupID := range projectData.GroupIDs {
+			for _, groupID := range serviceData.GroupIDs {
 				publicKey := publicKeyOfGroups[groupID]
 				keyPairOfAccessGroup := keyring.FromPublicKey(publicKey)
 
-				wrappedProjectKey, err := keyPairOfAccessGroup.Seal(unwrappedProjectKey)
+				wrappedServiceKey, err := keyPairOfAccessGroup.Seal(unwrappedServiceKey)
 				if err != nil {
 					return err
 				}
-				access := tacvarsentity.ProjectAccess{
-					ProjectID:         projectID,
+				access := tacvarsentity.ServiceAccess{
+					ServiceID:         serviceID,
 					AccessGroupID:     groupID,
-					WrappedProjectKey: wrappedProjectKey,
+					WrappedServiceKey: wrappedServiceKey,
 				}
-				projectChangeData.ProjectAccessList = append(projectChangeData.ProjectAccessList, access)
+				serviceChangeData.ServiceAccessList = append(serviceChangeData.ServiceAccessList, access)
 			}
 
-			projectChangeData.Project.WrappedKey = ""
-			replicaChanges.ProjectChangeDataList[projectID] = projectChangeData
+			serviceChangeData.Service.WrappedKey = ""
+			replicaChanges.ServiceChangeDataList[serviceID] = serviceChangeData
 		}
 
-		// appliedOnSot, err = s.appDeps.Client.SyncProject(
+		// appliedOnSot, err = s.appDeps.Client.SyncService(
 		// 	s.context.SelectedSot.Address,
 		// 	sotChangeMetadata,
 		// 	// &tacenvacontract.ChangeMetadata{
@@ -328,15 +328,15 @@ func (s *Service) SyncProject() error {
 				continue
 			}
 
-			projectID := change.EntityID
-			recordBlob, err := s.projectService.Replica.GetRecordBlob(projectID)
+			serviceID := change.EntityID
+			recordBlob, err := s.serviceService.Replica.GetRecordBlob(serviceID)
 			if err != nil {
 				return err
 			}
 
 			if err := s.appDeps.Client.StoreRecordBlob(
 				s.context.SelectedSot.Address,
-				projectID,
+				serviceID,
 				recordBlob,
 			); err != nil {
 				return err
@@ -344,7 +344,7 @@ func (s *Service) SyncProject() error {
 		}
 	}
 
-	if err := s.projectService.Replica.Sync(
+	if err := s.serviceService.Replica.Sync(
 		s.context.SelectedSot.ID,
 		s.context.SelectedSot.AccessGroup.ID,
 		replicaChanges,
@@ -353,11 +353,11 @@ func (s *Service) SyncProject() error {
 		return err
 	}
 
-	return s.projectService.SetSyncStateToBeLatest(s.context.SelectedSot.ID)
+	return s.serviceService.SetSyncStateToBeLatest(s.context.SelectedSot.ID)
 }
 
-func (s *Service) CreateProject(
-	projectName string,
+func (s *Service) CreateService(
+	serviceName string,
 	groupIDs []string,
 ) error {
 	if err := genericerror.ValidateRequired(map[string]any{
@@ -372,10 +372,10 @@ func (s *Service) CreateProject(
 	)
 
 	if !s.context.IsRemote {
-		err := s.projectService.Sot.Create(
+		err := s.serviceService.Sot.Create(
 			s.context.AuthorizedUser,
-			&tacvarsentity.Project{
-				Name:     projectName,
+			&tacvarsentity.Service{
+				Name:     serviceName,
 				GroupIDs: groupIDs,
 			},
 			&syncChangeID,
@@ -387,9 +387,9 @@ func (s *Service) CreateProject(
 		return err
 	}
 
-	err := s.projectService.Replica.Create(
-		&tacvarsentity.Project{
-			Name:     projectName,
+	err := s.serviceService.Replica.Create(
+		&tacvarsentity.Service{
+			Name:     serviceName,
 			GroupIDs: groupIDs,
 		},
 		s.context.SelectedSot.ID,
@@ -401,19 +401,19 @@ func (s *Service) CreateProject(
 	}
 
 	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		err = s.SyncProject()
+		err = s.SyncService()
 	}
 
 	return err
 }
 
-func (s *Service) UpdateProject(
-	projectData *tacvarsentity.Project,
+func (s *Service) UpdateService(
+	serviceData *tacvarsentity.Service,
 ) error {
 	if err := genericerror.ValidateRequired(map[string]any{
-		"project":                  projectData,
-		"project id":               projectData.ID,
-		"project name":             projectData.Name,
+		"service":                  serviceData,
+		"service id":               serviceData.ID,
+		"service name":             serviceData.Name,
 		"context":                  s.context,
 		"selected source of truth": s.context.SelectedSot,
 	}); err != nil {
@@ -425,25 +425,25 @@ func (s *Service) UpdateProject(
 	)
 
 	if !s.context.IsRemote {
-		wrappedProjectKey, err := s.GetWrappedProjectKey(projectData.ID)
+		wrappedServiceKey, err := s.GetWrappedServiceKey(serviceData.ID)
 		if err != nil {
 			return err
 		}
 
-		unwrappedProjectKey, err := s.context.SelectedSot.AccessGroup.KeyPair.Open(wrappedProjectKey)
+		unwrappedServiceKey, err := s.context.SelectedSot.AccessGroup.KeyPair.Open(wrappedServiceKey)
 
-		err = s.projectService.Sot.Update(
+		err = s.serviceService.Sot.Update(
 			s.context.AuthorizedUser,
-			projectData,
-			unwrappedProjectKey,
+			serviceData,
+			unwrappedServiceKey,
 			&syncChangeID,
 		)
 
 		return err
 	}
 
-	err := s.projectService.Replica.Update(
-		projectData,
+	err := s.serviceService.Replica.Update(
+		serviceData,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
 	)
@@ -452,7 +452,7 @@ func (s *Service) UpdateProject(
 	}
 
 	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		if err = s.SyncProject(); err != nil {
+		if err = s.SyncService(); err != nil {
 			return err
 		}
 	}
@@ -460,13 +460,13 @@ func (s *Service) UpdateProject(
 	return nil
 }
 
-func (s *Service) DeleteProject(
-	projectData *tacvarsentity.Project,
+func (s *Service) DeleteService(
+	serviceData *tacvarsentity.Service,
 ) error {
 	if err := genericerror.ValidateRequired(map[string]any{
-		"project":                  projectData,
-		"project id":               projectData.ID,
-		"project name":             projectData.Name,
+		"service":                  serviceData,
+		"service id":               serviceData.ID,
+		"service name":             serviceData.Name,
 		"context":                  s.context,
 		"selected source of truth": s.context.SelectedSot,
 	}); err != nil {
@@ -478,9 +478,9 @@ func (s *Service) DeleteProject(
 	)
 
 	if !s.context.IsRemote {
-		err := s.projectService.Sot.Delete(
+		err := s.serviceService.Sot.Delete(
 			s.context.AuthorizedUser,
-			projectData.ID,
+			serviceData.ID,
 			s.context.SelectedSot.ID,
 			&syncChangeID,
 		)
@@ -488,8 +488,8 @@ func (s *Service) DeleteProject(
 		return err
 	}
 
-	err := s.projectService.Replica.Delete(
-		projectData.ID,
+	err := s.serviceService.Replica.Delete(
+		serviceData.ID,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
 	)
@@ -498,7 +498,7 @@ func (s *Service) DeleteProject(
 	}
 
 	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		err = s.SyncProject()
+		err = s.SyncService()
 		if err != nil {
 			return err
 		}
@@ -507,21 +507,21 @@ func (s *Service) DeleteProject(
 	return nil
 }
 
-func (s *Service) GetWrappedProjectKey(
-	projectID string,
+func (s *Service) GetWrappedServiceKey(
+	serviceID string,
 ) (string, error) {
 	if !s.context.IsRemote {
-		return s.projectService.Sot.GetWrappedKey(
+		return s.serviceService.Sot.GetWrappedKey(
 			s.context.AuthorizedUser,
-			projectID,
+			serviceID,
 		)
 	}
 
-	return s.projectService.Replica.GetWrappedKey(projectID)
+	return s.serviceService.Replica.GetWrappedKey(serviceID)
 }
 
 func (s *Service) AllAccessGroup(refresh bool) ([]tacenvaentity.AccessGroup, error) {
-	currentGroup, err := s.projectService.AllAccessGroup(
+	currentGroup, err := s.serviceService.AllAccessGroup(
 		s.context.SelectedSot.ID,
 	)
 	if err != nil {
@@ -538,7 +538,7 @@ func (s *Service) AllAccessGroup(refresh bool) ([]tacenvaentity.AccessGroup, err
 
 		// debug.LogJSON("updated group", groups)
 
-		err = s.projectService.SyncGroups(
+		err = s.serviceService.SyncGroups(
 			s.context.SelectedSot.ID,
 			groups,
 			nil,
