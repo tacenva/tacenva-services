@@ -359,52 +359,50 @@ func (s *Service) SyncService() error {
 func (s *Service) CreateService(
 	serviceName string,
 	groupIDs []string,
-) error {
+) (string, error) {
 	if err := genericerror.ValidateRequired(map[string]any{
 		"context":                  s.context,
 		"selected source of truth": s.context.SelectedSot,
 	}); err != nil {
-		return err
+		return "", err
 	}
 
 	var (
 		syncChangeID string
+		service      = &tacvarsentity.Service{
+			Name:     serviceName,
+			GroupIDs: groupIDs,
+		}
 	)
 
 	if !s.context.IsRemote {
-		err := s.serviceService.Sot.Create(
+		if err := s.serviceService.Sot.Create(
 			s.context.AuthorizedUser,
-			&tacvarsentity.Service{
-				Name:     serviceName,
-				GroupIDs: groupIDs,
-			},
+			service,
 			&syncChangeID,
-		)
-		if err != nil {
-			return err
+		); err != nil {
+			return "", err
 		}
 
-		return err
+		return service.ID, nil
 	}
 
-	err := s.serviceService.Replica.Create(
-		&tacvarsentity.Service{
-			Name:     serviceName,
-			GroupIDs: groupIDs,
-		},
+	if err := s.serviceService.Replica.Create(
+		service,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
 		s.context.SelectedSot.AccessGroup.KeyPair,
-	)
-	if err != nil {
-		return err
+	); err != nil {
+		return "", err
 	}
 
 	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		err = s.SyncService()
+		if err := s.SyncService(); err != nil {
+			return service.ID, err
+		}
 	}
 
-	return err
+	return service.ID, nil
 }
 
 func (s *Service) UpdateService(
