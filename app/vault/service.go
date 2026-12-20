@@ -272,7 +272,7 @@ func (s *Service) SyncVault() error {
 		if err != nil {
 			return err
 		}
-		writerGroupKeyPair := s.context.SelectedSot.AccessGroup.KeyPair
+		writerGroupKeyPair := s.context.SelectedSot.Auth.KeyPairOfAccessUnit
 		for vaultID := range replicaChanges.VaultChangeDataList {
 			vaultChangeData := replicaChanges.VaultChangeDataList[vaultID]
 			vault := vaultChangeData.Vault
@@ -391,7 +391,7 @@ func (s *Service) CreateVault(
 		},
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-		s.context.SelectedSot.AccessGroup.KeyPair,
+		&s.context.SelectedSot.Auth.KeyPairOfAccessUnit,
 	)
 	if err != nil {
 		return err

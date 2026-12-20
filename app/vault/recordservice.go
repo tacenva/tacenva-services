@@ -272,7 +272,7 @@ func (s *Service) SyncRecord(
 		s.context.SelectedSot.Address,
 		vault.ID,
 		&tacenvacontract.ChangeMetadata{
-			Count: remoteCount,
+			Count:    remoteCount,
 			ChangeID: lastChangeID,
 		},
 		localChanges,

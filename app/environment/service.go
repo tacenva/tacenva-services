@@ -9,6 +9,7 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
+	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/util/keyring"
 	"github.com/tacenva/tacvars-core/contract"
@@ -207,7 +208,11 @@ func (s *Service) ForceResync() error {
 		return errors.New("source of truth is unreachable")
 	}
 
-	serviceDir := s.appDeps.Config.ServiceDir()
+	serviceDir := s.appDeps.Config.Path(
+		config.NodeDirName,
+		s.context.SelectedSot.ID,
+		"service",
+	)
 
 	entries, err := os.ReadDir(serviceDir)
 	if err != nil && !os.IsNotExist(err) {
@@ -281,7 +286,7 @@ func (s *Service) SyncEnvironment() error {
 			return err
 		}
 
-		writerGroupKeyPair := s.context.SelectedSot.AccessGroup.KeyPair
+		writerGroupKeyPair := s.context.SelectedSot.Auth.KeyPairOfAccessUnit
 
 		for environmentID := range replicaChanges.EnvironmentChangeDataList {
 			environmentChangeData := replicaChanges.EnvironmentChangeDataList[environmentID]
@@ -377,6 +382,7 @@ func (s *Service) CreateEnvironment(
 	serviceID string,
 	environmentName string,
 	groupIDs []string,
+	masterKey string,
 ) error {
 	if s.context == nil {
 		return errors.New("context is nil")
@@ -389,8 +395,15 @@ func (s *Service) CreateEnvironment(
 	}
 
 	var syncChangeID string
+	environmentDir := s.appDeps.Config.Path(
+		config.NodeDirName,
+		s.context.SelectedSot.ID,
+		"service",
+		serviceID,
+	)
 
 	if !s.context.IsRemote {
+		s.environmentService.Sot.SetConfig(environmentDir)
 		return s.environmentService.Sot.Create(
 			s.context.AuthorizedUser,
 			&tacvarsentity.Environment{
@@ -402,14 +415,19 @@ func (s *Service) CreateEnvironment(
 		)
 	}
 
-	err := s.environmentService.Replica.Create(
+	err := s.environmentService.Replica.SetConfig(environmentDir, masterKey)
+	if err != nil {
+		return err
+	}
+
+	err = s.environmentService.Replica.Create(
 		&tacvarsentity.Environment{
 			Name:     environmentName,
 			GroupIDs: groupIDs,
 		},
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-		s.context.SelectedSot.AccessGroup.KeyPair,
+		&s.context.SelectedSot.Auth.KeyPairOfAccessUnit,
 	)
 	if err != nil {
 		return err
@@ -424,6 +442,7 @@ func (s *Service) CreateEnvironment(
 
 func (s *Service) UpdateEnvironment(
 	environmentData *tacvarsentity.Environment,
+	masterKey string,
 ) error {
 	if environmentData == nil {
 		return errors.New("environment is nil")
@@ -439,8 +458,15 @@ func (s *Service) UpdateEnvironment(
 	}
 
 	var syncChangeID string
+	environmentDir := s.appDeps.Config.Path(
+		config.NodeDirName,
+		s.context.SelectedSot.ID,
+		"service",
+		environmentData.ServiceID,
+	)
 
 	if !s.context.IsRemote {
+		s.environmentService.Sot.SetConfig(environmentDir)
 		wrappedEnvironmentKey, err := s.GetWrappedEnvironmentKey(
 			environmentData.ID,
 		)
@@ -463,7 +489,12 @@ func (s *Service) UpdateEnvironment(
 		)
 	}
 
-	err := s.environmentService.Replica.Update(
+	err := s.environmentService.Replica.SetConfig(environmentDir, masterKey)
+	if err != nil {
+		return err
+	}
+
+	err = s.environmentService.Replica.Update(
 		environmentData,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
@@ -481,6 +512,7 @@ func (s *Service) UpdateEnvironment(
 
 func (s *Service) DeleteEnvironment(
 	environmentData *tacvarsentity.Environment,
+	masterKey string,
 ) error {
 	if environmentData == nil {
 		return errors.New("environment is nil")
@@ -496,8 +528,15 @@ func (s *Service) DeleteEnvironment(
 	}
 
 	var syncChangeID string
+	environmentDir := s.appDeps.Config.Path(
+		config.NodeDirName,
+		s.context.SelectedSot.ID,
+		"service",
+		environmentData.ServiceID,
+	)
 
 	if !s.context.IsRemote {
+		s.environmentService.Sot.SetConfig(environmentDir)
 		return s.environmentService.Sot.Delete(
 			s.context.AuthorizedUser,
 			environmentData.ID,
@@ -506,7 +545,12 @@ func (s *Service) DeleteEnvironment(
 		)
 	}
 
-	err := s.environmentService.Replica.Delete(
+	err := s.environmentService.Replica.SetConfig(environmentDir, masterKey)
+	if err != nil {
+		return err
+	}
+
+	err = s.environmentService.Replica.Delete(
 		environmentData.ID,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
