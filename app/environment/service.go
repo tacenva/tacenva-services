@@ -378,23 +378,10 @@ func (s *Service) SyncEnvironment() error {
 	)
 }
 
-func (s *Service) CreateEnvironment(
+func (s *Service) setEnvironmentConfig(
 	serviceID string,
-	environmentName string,
-	groupIDs []string,
 	masterKey string,
 ) error {
-	if s.context == nil {
-		return errors.New("context is nil")
-	}
-
-	if err := genericerror.ValidateRequired(map[string]any{
-		"selected source of truth": s.context.SelectedSot,
-	}); err != nil {
-		return err
-	}
-
-	var syncChangeID string
 	environmentDir := s.appDeps.Config.Path(
 		config.NodeDirName,
 		s.context.SelectedSot.ID,
@@ -404,6 +391,39 @@ func (s *Service) CreateEnvironment(
 
 	if !s.context.IsRemote {
 		s.environmentService.Sot.SetConfig(environmentDir)
+		return nil
+	}
+
+	return s.environmentService.Replica.SetConfig(
+		environmentDir,
+		masterKey,
+	)
+}
+
+func (s *Service) CreateEnvironment(
+	serviceID string,
+	environmentName string,
+	groupIDs []string,
+	isLocalEnvironment bool,
+	masterKey string,
+) error {
+	if err := genericerror.ValidateRequired(map[string]any{
+		"selected source of truth": s.context.SelectedSot,
+		"context":                  s.context,
+	}); err != nil {
+		return err
+	}
+
+	if err := s.setEnvironmentConfig(serviceID, masterKey); err != nil {
+		return err
+	}
+
+	if !s.context.IsRemote {
+		if isLocalEnvironment {
+			return s.environmentService.Sot.Local.Create(masterKey)
+		}
+
+		var syncChangeID string
 		return s.environmentService.Sot.Create(
 			s.context.AuthorizedUser,
 			&tacvarsentity.Environment{
@@ -415,12 +435,13 @@ func (s *Service) CreateEnvironment(
 		)
 	}
 
-	err := s.environmentService.Replica.SetConfig(environmentDir, masterKey)
-	if err != nil {
-		return err
+	if isLocalEnvironment {
+		return s.environmentService.Replica.Local.Create(masterKey)
 	}
 
-	err = s.environmentService.Replica.Create(
+	var syncChangeID string
+
+	if err := s.environmentService.Replica.Create(
 		&tacvarsentity.Environment{
 			Name:     environmentName,
 			GroupIDs: groupIDs,
@@ -428,16 +449,15 @@ func (s *Service) CreateEnvironment(
 		s.context.SelectedSot.ID,
 		&syncChangeID,
 		&s.context.SelectedSot.Auth.KeyPairOfAccessUnit,
-	)
-	if err != nil {
+	); err != nil {
 		return err
 	}
 
 	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		err = s.SyncEnvironment()
+		return s.SyncEnvironment()
 	}
 
-	return err
+	return nil
 }
 
 func (s *Service) UpdateEnvironment(
@@ -457,16 +477,13 @@ func (s *Service) UpdateEnvironment(
 		return err
 	}
 
+	if err := s.setEnvironmentConfig(environmentData.ServiceID, masterKey); err != nil {
+		return err
+	}
+
 	var syncChangeID string
-	environmentDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
-		environmentData.ServiceID,
-	)
 
 	if !s.context.IsRemote {
-		s.environmentService.Sot.SetConfig(environmentDir)
 		wrappedEnvironmentKey, err := s.GetWrappedEnvironmentKey(
 			environmentData.ID,
 		)
@@ -489,17 +506,11 @@ func (s *Service) UpdateEnvironment(
 		)
 	}
 
-	err := s.environmentService.Replica.SetConfig(environmentDir, masterKey)
-	if err != nil {
-		return err
-	}
-
-	err = s.environmentService.Replica.Update(
+	if err := s.environmentService.Replica.Update(
 		environmentData,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-	)
-	if err != nil {
+	); err != nil {
 		return err
 	}
 
@@ -511,32 +522,42 @@ func (s *Service) UpdateEnvironment(
 }
 
 func (s *Service) DeleteEnvironment(
+	serviceID string,
 	environmentData *tacvarsentity.Environment,
+	isLocal bool,
 	masterKey string,
 ) error {
-	if environmentData == nil {
+	if !isLocal && environmentData == nil {
 		return errors.New("environment is nil")
 	}
 
 	if err := genericerror.ValidateRequired(map[string]any{
-		"environment id":           environmentData.ID,
-		"environment name":         environmentData.Name,
 		"context":                  s.context,
 		"selected source of truth": s.context.SelectedSot,
+		"service id":               serviceID,
 	}); err != nil {
 		return err
 	}
 
-	var syncChangeID string
-	environmentDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
-		environmentData.ServiceID,
-	)
+	if !isLocal {
+		if err := genericerror.ValidateRequired(map[string]any{
+			"environment id":   environmentData.ID,
+			"environment name": environmentData.Name,
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := s.setEnvironmentConfig(serviceID, masterKey); err != nil {
+		return err
+	}
 
 	if !s.context.IsRemote {
-		s.environmentService.Sot.SetConfig(environmentDir)
+		if isLocal {
+			return s.environmentService.Sot.Local.Delete()
+		}
+
+		var syncChangeID string
 		return s.environmentService.Sot.Delete(
 			s.context.AuthorizedUser,
 			environmentData.ID,
@@ -545,17 +566,17 @@ func (s *Service) DeleteEnvironment(
 		)
 	}
 
-	err := s.environmentService.Replica.SetConfig(environmentDir, masterKey)
-	if err != nil {
-		return err
+	if isLocal {
+		return s.environmentService.Replica.Local.Delete()
 	}
 
-	err = s.environmentService.Replica.Delete(
+	var syncChangeID string
+
+	if err := s.environmentService.Replica.Delete(
 		environmentData.ID,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-	)
-	if err != nil {
+	); err != nil {
 		return err
 	}
 
