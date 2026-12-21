@@ -14,11 +14,12 @@ const (
 )
 
 type Server struct {
-	Name   string
-	Host   string
-	IP     net.IP
-	Port   int
-	Source Source
+	Name     string    `json:"name"`
+	Host     string    `json:"host"`
+	IP       net.IP    `json:"ip"`
+	Port     int       `json:"port"`
+	Source   Source    `json:"source"`
+	LastSeen time.Time `json:"last_seen"`
 }
 
 type Discoverer interface {

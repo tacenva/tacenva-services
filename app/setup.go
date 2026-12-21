@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strconv"
 
@@ -72,7 +73,11 @@ func Setup(dev bool) (*Deps, error) {
 	}
 
 	client := api.NewClient()
-	serverService := setupDiscovery()
+
+	serverService, err := setupDiscovery(cfg)
+	if err != nil {
+		return nil, err
+	}
 
 	deps := &Deps{
 		Config:        cfg,
@@ -139,7 +144,20 @@ func vpnInterfaceNames() []string {
 	return nil
 }
 
-func setupDiscovery() *server.Service {
+func setupDiscovery(cfg *config.Config) (*server.Service, error) {
+	cachePath := filepath.Join(
+		cfg.BaseDir,
+		"discovery.json",
+	)
+
+	cache, err := discovery.Load(cachePath)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"load discovery cache: %w",
+			err,
+		)
+	}
+
 	discoverers := []discovery.Discoverer{
 		mdns.NewDiscoverer(),
 	}
@@ -151,5 +169,11 @@ func setupDiscovery() *server.Service {
 		)
 	}
 
-	return server.NewService(discoverers...)
+	manager := discovery.NewManager(
+		cache,
+		cachePath,
+		discoverers...,
+	)
+
+	return server.NewService(manager), nil
 }
