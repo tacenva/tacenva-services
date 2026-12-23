@@ -36,9 +36,7 @@ func Setup(dev bool) (*Deps, error) {
 
 	appDB := database.New(cfg.BaseDir)
 
-	coreDB, err := openSQLite(
-		cfg.Path(config.AppDBFileName),
-	)
+	coreDB, err := openSQLite(cfg.AppDBFilepath())
 	if err != nil {
 		return nil, err
 	}
@@ -58,9 +56,7 @@ func Setup(dev bool) (*Deps, error) {
 		return nil, err
 	}
 
-	backupDB, err := openSQLite(
-		cfg.Path(config.BackupDBFileName),
-	)
+	backupDB, err := openSQLite(cfg.BackupDBFilepath())
 	if err != nil {
 		return nil, err
 	}

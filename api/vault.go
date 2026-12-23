@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 
 	tacenvacontract "github.com/tacenva/tacenva-core/contract"
@@ -19,15 +17,12 @@ func (c *Client) GetVaultChanges(
 	changeMetadata *tacenvacontract.ChangeMetadata,
 ) (*tacpasscontract.PendingVaultChange, error) {
 	var pendingChange tacpasscontract.PendingVaultChange
-	path := withSyncQuery(
-		"/vault/changes",
-		changeMetadata.ChangeID,
-		int(changeMetadata.Count),
-	)
+	path := "/vault/changes"
 
-	if err := c.Get(
+	if err := c.Query(
 		address,
 		path,
+		changeMetadata,
 		&pendingChange,
 	); err != nil {
 		return nil, fmt.Errorf(
@@ -44,14 +39,14 @@ func (c *Client) GetVaultChangesCount(
 	startChangeID string,
 ) (*tacenvacontract.ChangeMetadata, error) {
 	var changeMetadata tacenvacontract.ChangeMetadata
-	path := withStartChangeID(
-		"/vault/changes/count",
-		startChangeID,
-	)
+	path := "/vault/changes/count"
 
-	if err := c.Get(
+	if err := c.Query(
 		address,
 		path,
+		&tacenvacontract.ChangeMetadata{
+			ChangeID: startChangeID,
+		},
 		&changeMetadata,
 	); err != nil {
 		return nil, fmt.Errorf(
@@ -65,14 +60,10 @@ func (c *Client) GetVaultChangesCount(
 
 func (c *Client) SyncVault(
 	address string,
-	changeMetadata *tacenvacontract.ChangeMetadata,
+	// changeMetadata *tacenvacontract.ChangeMetadata,
 	changes any,
 ) (*tacpasscontract.PendingVaultChange, error) {
-	path := withSyncQuery(
-		"/vault/sync",
-		changeMetadata.ChangeID,
-		int(changeMetadata.Count),
-	)
+	path := "/vault/sync"
 
 	var successList tacpasscontract.PendingVaultChange
 
@@ -137,15 +128,10 @@ func (c *Client) GetRecordChanges(
 		vaultID,
 	)
 
-	path = withSyncQuery(
-		path,
-		changeMetadata.ChangeID,
-		int(changeMetadata.Count),
-	)
-
-	if err := c.Get(
+	if err := c.Query(
 		address,
 		path,
+		changeMetadata,
 		&pendingChange,
 	); err != nil {
 		return nil, fmt.Errorf(
@@ -168,14 +154,12 @@ func (c *Client) GetRecordChangesCount(
 		vaultID,
 	)
 
-	path = withStartChangeID(
-		path,
-		startChangeID,
-	)
-
-	if err := c.Get(
+	if err := c.Query(
 		address,
 		path,
+		&tacenvacontract.ChangeMetadata{
+			ChangeID: startChangeID,
+		},
 		&changeMetadata,
 	); err != nil {
 		return nil, fmt.Errorf(
@@ -190,18 +174,12 @@ func (c *Client) GetRecordChangesCount(
 func (c *Client) SyncRecords(
 	address string,
 	vaultID string,
-	changeMetadata *tacenvacontract.ChangeMetadata,
+	// changeMetadata *tacenvacontract.ChangeMetadata,
 	changes any,
 ) error {
 	path := fmt.Sprintf(
 		"/vault/%s/record/sync",
 		vaultID,
-	)
-
-	path = withSyncQuery(
-		path,
-		changeMetadata.ChangeID,
-		int(changeMetadata.Count),
 	)
 
 	err := c.Post(
@@ -215,52 +193,6 @@ func (c *Client) SyncRecords(
 	}
 
 	return nil
-}
-
-func withStartChangeID(
-	path string,
-	startChangeID string,
-) string {
-	return withStartQuery(
-		path,
-		"start_change_id",
-		startChangeID,
-	)
-}
-
-func withStartQuery(
-	path string,
-	key string,
-	value string,
-) string {
-	query := url.Values{}
-
-	query.Set(
-		key,
-		value,
-	)
-
-	return path + "?" + query.Encode()
-}
-
-func withSyncQuery(
-	path string,
-	startChangeID string,
-	limit int,
-) string {
-	query := url.Values{}
-
-	query.Set(
-		"start_change_id",
-		startChangeID,
-	)
-
-	query.Set(
-		"limit",
-		strconv.Itoa(limit),
-	)
-
-	return path + "?" + query.Encode()
 }
 
 func (c *Client) doRaw(

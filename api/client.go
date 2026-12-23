@@ -95,15 +95,6 @@ func (c *Client) setReachable(
 	c.reachableChangedAt[address] = time.Now()
 
 	c.mu.Unlock()
-
-	// debug.LogJSON("reachability changed", map[string]any{
-	// 	"address":   address,
-	// 	"previous":  previous,
-	// 	"current":   reachable,
-	// 	"source":    source,
-	// 	"reason":    reason,
-	// 	"changedAt": time.Now().Format(time.RFC3339Nano),
-	// })
 }
 
 func (c *Client) IsReachable(address string) bool {
@@ -111,8 +102,6 @@ func (c *Client) IsReachable(address string) bool {
 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-
-	// debug.LogJSON("reachable per address", c.reachable)
 
 	return c.reachable[address]
 }
@@ -214,50 +203,23 @@ func isConnectionError(err error) bool {
 	if errors.As(err, &urlErr) {
 		result := isConnectionError(urlErr.Err)
 
-		// debug.LogJSON("connection error classification", map[string]any{
-		// 	"type":   "url.Error",
-		// 	"error":  urlErr.Err.Error(),
-		// 	"result": result,
-		// })
-
 		return result
 	}
 
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
-		// debug.LogJSON("connection error classification", map[string]any{
-		// 	"type":   "net.OpError",
-		// 	"error":  err.Error(),
-		// 	"result": true,
-		// })
 		return true
 	}
 
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
-		// debug.LogJSON("connection error classification", map[string]any{
-		// 	"type":   "net.DNSError",
-		// 	"error":  err.Error(),
-		// 	"result": true,
-		// })
 		return true
 	}
 
 	var netErr net.Error
 	if errors.As(err, &netErr) {
-		// debug.LogJSON("connection error classification", map[string]any{
-		// 	"type":   "net.Error",
-		// 	"error":  err.Error(),
-		// 	"result": true,
-		// })
 		return true
 	}
-
-	// debug.LogJSON("connection error classification", map[string]any{
-	// 	"type":   fmt.Sprintf("%T", err),
-	// 	"error":  err.Error(),
-	// 	"result": false,
-	// })
 
 	return false
 }
@@ -466,6 +428,8 @@ func (c *Client) do(
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 
+	req.Header.Set("Tacenva-API-Version", "v2")
+
 	httpClient, err := c.httpClient(address)
 	if err != nil {
 		// Configuration errors do not prove the server is unreachable.
@@ -477,15 +441,6 @@ func (c *Client) do(
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		connectionError := isConnectionError(err)
-
-		// debug.LogJSON("API request failed", map[string]any{
-		// 	"method":          method,
-		// 	"address":         address,
-		// 	"path":            path,
-		// 	"error":           err.Error(),
-		// 	"connectionError": connectionError,
-		// 	"elapsed":         time.Since(startedAt).String(),
-		// })
 
 		if connectionError {
 			c.setReachable(
@@ -500,14 +455,6 @@ func (c *Client) do(
 	}
 
 	defer resp.Body.Close()
-
-	// debug.LogJSON("API request succeeded", map[string]any{
-	// 	"method":     method,
-	// 	"address":    address,
-	// 	"path":       path,
-	// 	"statusCode": resp.StatusCode,
-	// 	"elapsed":    time.Since(startedAt).String(),
-	// })
 
 	c.setReachable(
 		address,
@@ -572,12 +519,6 @@ func (c *Client) httpClient(
 		)
 	}
 
-	// debug.LogJSON("HTTP client configuration", map[string]any{
-	// 	"address":     address,
-	// 	"dialAddress": config.DialAddress,
-	// 	"hasDial":     config.DialAddress != "",
-	// })
-
 	tlsConfig, err := newTLSConfig(address, config)
 	if err != nil {
 		return nil, err
@@ -599,10 +540,6 @@ func (c *Client) httpClient(
 			network string,
 			_ string,
 		) (net.Conn, error) {
-			// debug.LogJSON("HTTP dialing", map[string]any{
-			// 	"network":     network,
-			// 	"dialAddress": dialAddress,
-			// })
 			return dialer.DialContext(
 				ctx,
 				network,
@@ -752,17 +689,8 @@ func (c *Client) CheckReachabilityContext(
 ) {
 	address = strings.TrimRight(address, "/")
 
-	// debug.LogJSON("reachability probe started", map[string]any{
-	// 	"address": address,
-	// })
-
 	httpClient, err := c.httpClient(address)
 	if err != nil {
-		// debug.LogJSON("reachability client error", map[string]any{
-		// 	"address": address,
-		// 	"error":   err.Error(),
-		// })
-
 		if isConnectionError(err) {
 			c.setReachable(
 				address,
@@ -788,10 +716,6 @@ func (c *Client) CheckReachabilityContext(
 		nil,
 	)
 	if err != nil {
-		// debug.LogJSON("reachability request creation failed", map[string]any{
-		// 	"address": address,
-		// 	"error":   err.Error(),
-		// })
 		return
 	}
 
@@ -800,21 +724,10 @@ func (c *Client) CheckReachabilityContext(
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			// debug.LogJSON("reachability probe canceled", map[string]any{
-			// 	"address": address,
-			// 	"error":   ctx.Err().Error(),
-			// })
 			return
 		}
 
 		connectionError := isConnectionError(err)
-
-		// debug.LogJSON("reachability probe failed", map[string]any{
-		// 	"address":         address,
-		// 	"error":           err.Error(),
-		// 	"connectionError": connectionError,
-		// 	"elapsed":         time.Since(startedAt).String(),
-		// })
 
 		if connectionError {
 			c.setReachable(
@@ -831,18 +744,8 @@ func (c *Client) CheckReachabilityContext(
 	defer resp.Body.Close()
 
 	if ctx.Err() != nil {
-		// debug.LogJSON("reachability probe result ignored", map[string]any{
-		// 	"address": address,
-		// 	"error":   ctx.Err().Error(),
-		// })
 		return
 	}
-
-	// debug.LogJSON("reachability probe succeeded", map[string]any{
-	// 	"address":    address,
-	// 	"statusCode": resp.StatusCode,
-	// 	"elapsed":    time.Since(startedAt).String(),
-	// })
 
 	c.setReachable(
 		address,

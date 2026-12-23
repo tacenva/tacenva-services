@@ -9,6 +9,7 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
+	"github.com/tacenva/tacenva-core/debug"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/util/keyring"
 	"github.com/tacenva/tacpass-core/contract"
@@ -210,7 +211,7 @@ func (s *Service) ForceResync() error {
 		return errors.New("source of truth is unreachable")
 	}
 
-	vaultDir := s.appDeps.Config.VaultDir()
+	vaultDir := s.appDeps.Config.VaultDir(&s.context.SelectedSot.ID)
 
 	entries, err := os.ReadDir(vaultDir)
 	if err != nil && !os.IsNotExist(err) {
@@ -272,7 +273,7 @@ func (s *Service) SyncVault() error {
 		if err != nil {
 			return err
 		}
-		writerGroupKeyPair := s.context.SelectedSot.Auth.KeyPairOfAccessUnit
+		writerGroupKeyPair := s.context.SelectedSot.AccessGroup.KeyPair
 		for vaultID := range replicaChanges.VaultChangeDataList {
 			vaultChangeData := replicaChanges.VaultChangeDataList[vaultID]
 			vault := vaultChangeData.Vault
@@ -282,6 +283,7 @@ func (s *Service) SyncVault() error {
 
 			unwrappedVaultKey, err := writerGroupKeyPair.Open(vault.WrappedKey)
 			if err != nil {
+				debug.LogJSON("vault key", vault.WrappedKey)
 				return err
 			}
 
@@ -305,13 +307,9 @@ func (s *Service) SyncVault() error {
 			replicaChanges.VaultChangeDataList[vaultID] = vaultChangeData
 		}
 
+		replicaChanges.Metadata = sotChangeMetadata
 		appliedOnSot, err = s.appDeps.Client.SyncVault(
 			s.context.SelectedSot.Address,
-			sotChangeMetadata,
-			// &tacenvacontract.ChangeMetadata{
-			// 	Count:    sotChangeMetadata.Count,
-			// 	ChangeID: lastChangeID,
-			// },
 			replicaChanges,
 		)
 		if err != nil {
@@ -391,7 +389,7 @@ func (s *Service) CreateVault(
 		},
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-		&s.context.SelectedSot.Auth.KeyPairOfAccessUnit,
+		s.context.SelectedSot.AccessGroup.KeyPair,
 	)
 	if err != nil {
 		return err

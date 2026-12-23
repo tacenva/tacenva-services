@@ -3,8 +3,6 @@ package environmentrecord
 import (
 	"errors"
 
-	"github.com/tacenva/tacenva-core/config"
-	"github.com/tacenva/tacenva-core/debug"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacvars-core/entity"
 	"github.com/tacenva/tacvars-core/environmentkey"
@@ -69,10 +67,8 @@ func (s *Service) SetConfig(
 	}); err != nil {
 		return err
 	}
-	environmentDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
+	environmentDir := s.appDeps.Config.EnvironmentDir(
+		&s.context.SelectedSot.ID,
 		serviceID,
 	)
 
@@ -94,10 +90,8 @@ func (s *Service) SetConfig(
 func (s *Service) setEnvValueServiceConfig(
 	environmentID EnvironmentID,
 ) error {
-	environmentDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
+	environmentDir := s.appDeps.Config.EnvironmentDir(
+		&s.context.SelectedSot.ID,
 		s.serviceID,
 	)
 
@@ -140,7 +134,7 @@ func (s *Service) saveKeyRecords(
 func (s *Service) saveValueRecords(
 	valueRecords *environmentvalue.ValueItems,
 ) error {
-	debug.LogJSON("value records", valueRecords)
+	// debug.LogJSON("value records", valueRecords)
 	return s.environmentvalueService.Local.Save(
 		valueRecords,
 		nil,

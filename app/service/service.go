@@ -9,7 +9,6 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
-	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/util/keyring"
 	"github.com/tacenva/tacvars-core/contract"
@@ -209,11 +208,7 @@ func (s *Service) ForceResync() error {
 		return errors.New("source of truth is unreachable")
 	}
 
-	serviceDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
-	)
+	serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
 
 	entries, err := os.ReadDir(serviceDir)
 	if err != nil && !os.IsNotExist(err) {
@@ -280,7 +275,7 @@ func (s *Service) SyncService() error {
 		if err != nil {
 			return err
 		}
-		writerGroupKeyPair := s.context.SelectedSot.Auth.KeyPairOfAccessUnit
+		writerGroupKeyPair := s.context.SelectedSot.AccessGroup.KeyPair
 		for serviceID := range replicaChanges.ServiceChangeDataList {
 			serviceChangeData := replicaChanges.ServiceChangeDataList[serviceID]
 			serviceData := serviceChangeData.Service
@@ -396,7 +391,7 @@ func (s *Service) CreateService(
 		service,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-		&s.context.SelectedSot.Auth.KeyPairOfAccessUnit,
+		s.context.SelectedSot.AccessGroup.KeyPair,
 	); err != nil {
 		return "", err
 	}

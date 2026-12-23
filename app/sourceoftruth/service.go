@@ -136,11 +136,7 @@ func (s *Service) ChangePassword(
 
 	for _, sot := range sotList {
 		db := database.New(
-			s.appDeps.Config.Path(
-				config.NodeDirName,
-				sot.ID,
-				"vault",
-			),
+			s.appDeps.Config.VaultDir(&sot.ID),
 		)
 
 		fileDB, err := db.File(
@@ -528,10 +524,7 @@ func (s *Service) Delete(
 		return err
 	}
 
-	nodeDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		sot.ID,
-	)
+	nodeDir := s.appDeps.Config.NodeDir(sot.ID)
 
 	if err := os.RemoveAll(nodeDir); err != nil {
 		return err

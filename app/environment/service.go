@@ -9,7 +9,6 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
-	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/util/keyring"
 	"github.com/tacenva/tacvars-core/contract"
@@ -30,6 +29,8 @@ type Service struct {
 	context *app.Context
 
 	environmentService *environmentcore.Service
+
+	masterKey *string
 }
 
 func NewService(
@@ -37,11 +38,13 @@ func NewService(
 	context *app.Context,
 	environmentService *environmentcore.Service,
 	sotService *sourceoftruth.Service,
+	masterKey *string,
 ) *Service {
 	return &Service{
 		appDeps:            appDeps,
 		context:            context,
 		environmentService: environmentService,
+		masterKey:          masterKey,
 	}
 }
 
@@ -50,6 +53,10 @@ func (s *Service) List() ([]tacvarsentity.Environment, bool, error) {
 		environmentList []tacvarsentity.Environment
 		err             error
 	)
+
+	if err := s.setEnvironmentConfig(""); err != nil {
+		return nil, false, err
+	}
 
 	if !s.context.IsRemote {
 		environmentList, err = s.environmentService.Sot.List(
@@ -208,11 +215,7 @@ func (s *Service) ForceResync() error {
 		return errors.New("source of truth is unreachable")
 	}
 
-	serviceDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
-	)
+	serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
 
 	entries, err := os.ReadDir(serviceDir)
 	if err != nil && !os.IsNotExist(err) {
@@ -286,7 +289,7 @@ func (s *Service) SyncEnvironment() error {
 			return err
 		}
 
-		writerGroupKeyPair := s.context.SelectedSot.Auth.KeyPairOfAccessUnit
+		writerGroupKeyPair := s.context.SelectedSot.AccessGroup.KeyPair
 
 		for environmentID := range replicaChanges.EnvironmentChangeDataList {
 			environmentChangeData := replicaChanges.EnvironmentChangeDataList[environmentID]
@@ -380,23 +383,18 @@ func (s *Service) SyncEnvironment() error {
 
 func (s *Service) setEnvironmentConfig(
 	serviceID string,
-	masterKey string,
 ) error {
-	environmentDir := s.appDeps.Config.Path(
-		config.NodeDirName,
-		s.context.SelectedSot.ID,
-		"service",
+	environmentDir := s.appDeps.Config.EnvironmentDir(
+		&s.context.SelectedSot.ID,
 		serviceID,
 	)
-
 	if !s.context.IsRemote {
 		s.environmentService.Sot.SetConfig(environmentDir)
 		return nil
 	}
-
 	return s.environmentService.Replica.SetConfig(
 		environmentDir,
-		masterKey,
+		*s.masterKey,
 	)
 }
 
@@ -405,7 +403,6 @@ func (s *Service) CreateEnvironment(
 	environmentName string,
 	groupIDs []string,
 	isLocalEnvironment bool,
-	masterKey string,
 ) error {
 	if err := genericerror.ValidateRequired(map[string]any{
 		"selected source of truth": s.context.SelectedSot,
@@ -414,13 +411,13 @@ func (s *Service) CreateEnvironment(
 		return err
 	}
 
-	if err := s.setEnvironmentConfig(serviceID, masterKey); err != nil {
+	if err := s.setEnvironmentConfig(serviceID); err != nil {
 		return err
 	}
 
 	if !s.context.IsRemote {
 		if isLocalEnvironment {
-			return s.environmentService.Sot.Local.Create(masterKey)
+			return s.environmentService.Sot.Local.Create(*s.masterKey)
 		}
 
 		var syncChangeID string
@@ -436,7 +433,7 @@ func (s *Service) CreateEnvironment(
 	}
 
 	if isLocalEnvironment {
-		return s.environmentService.Replica.Local.Create(masterKey)
+		return s.environmentService.Replica.Local.Create(*s.masterKey)
 	}
 
 	var syncChangeID string
@@ -448,7 +445,7 @@ func (s *Service) CreateEnvironment(
 		},
 		s.context.SelectedSot.ID,
 		&syncChangeID,
-		&s.context.SelectedSot.Auth.KeyPairOfAccessUnit,
+		s.context.SelectedSot.AccessGroup.KeyPair,
 	); err != nil {
 		return err
 	}
@@ -477,7 +474,7 @@ func (s *Service) UpdateEnvironment(
 		return err
 	}
 
-	if err := s.setEnvironmentConfig(environmentData.ServiceID, masterKey); err != nil {
+	if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
 		return err
 	}
 
@@ -548,7 +545,7 @@ func (s *Service) DeleteEnvironment(
 		}
 	}
 
-	if err := s.setEnvironmentConfig(serviceID, masterKey); err != nil {
+	if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
 		return err
 	}
 
