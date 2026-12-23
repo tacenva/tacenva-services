@@ -7,7 +7,7 @@ import (
 
 const (
 	DiscoveryPort = 49154
-	Magic         = "tacpassd-vpn-discovery"
+	Magic         = "tacenva-daemon-vpn-discovery"
 	Version       = 1
 )
 

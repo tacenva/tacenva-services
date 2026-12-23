@@ -34,7 +34,7 @@ func (d *Discoverer) Discover(
 				continue
 			}
 
-			if !isTacpassd(entry.InfoFields) {
+			if !isTacenva(entry.InfoFields) {
 				continue
 			}
 
@@ -100,11 +100,11 @@ func (d *Discoverer) Discover(
 	return servers, nil
 }
 
-func isTacpassd(fields []string) bool {
+func isTacenva(fields []string) bool {
 	for _, field := range fields {
 		field = strings.TrimSpace(field)
 
-		if field == "service=tacpassd" {
+		if field == "service=tacpassd" || field == "service=tacenva-daemon" {
 			return true
 		}
 	}
