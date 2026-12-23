@@ -524,7 +524,7 @@ func (s *Service) AllAccessGroup(refresh bool) ([]tacenvaentity.AccessGroup, err
 	}
 
 	if refresh && s.context.IsRemote {
-		groups, err := s.appDeps.Client.GetAllAccessGroup(
+		groups, err := s.appDeps.Client.GetVaultAllAccessGroup(
 			s.context.SelectedSot.Address,
 		)
 		if err != nil {

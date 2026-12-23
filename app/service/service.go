@@ -61,8 +61,6 @@ func (s *Service) List() ([]tacvarsentity.Service, bool, error) {
 		return serviceList, false, nil
 	}
 
-	// debug.LogJSON("selected sot", s.context.SelectedSot)
-
 	serviceList, err = s.serviceService.Replica.List(
 		s.context.SelectedSot.AccessGroup.ID,
 	)
@@ -104,16 +102,15 @@ func (s *Service) List() ([]tacvarsentity.Service, bool, error) {
 			)
 		}
 
-		// sotChangeCount, err := s.appDeps.Client.GetServiceChangesCount(
-		// 	s.context.SelectedSot.Address,
-		// 	lastChangeID,
-		// )
-		// if err != nil {
-		// 	return serviceList, false, err
-		// }
+		sotChangeCount, err := s.appDeps.Client.GetServiceChangesCount(
+			s.context.SelectedSot.Address,
+			lastChangeID,
+		)
+		if err != nil {
+			return serviceList, false, err
+		}
 
-		// needSync := (replicaChangeMetadata.Count + sotChangeCount.Count) > 0
-		needSync := true
+		needSync := (replicaChangeMetadata.Count + sotChangeCount.Count) > 0
 
 		return serviceList, needSync, nil
 
@@ -165,28 +162,27 @@ func (s *Service) getReplicaServiceChanges(
 func (s *Service) getSotServiceChanges(
 	lastChangeID string,
 ) (*contract.PendingServiceChange, *tacenvacontract.ChangeMetadata, error) {
-	// changeMetadata, err := s.appDeps.Client.GetServiceChangesCount(
-	// 	s.context.SelectedSot.Address,
-	// 	lastChangeID,
-	// )
-	// if err != nil {
-	// 	return nil, nil, err
-	// }
+	changeMetadata, err := s.appDeps.Client.GetServiceChangesCount(
+		s.context.SelectedSot.Address,
+		lastChangeID,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	// if changeMetadata.Count == 0 {
-	// 	return nil, changeMetadata, nil
-	// }
+	if changeMetadata.Count == 0 {
+		return nil, changeMetadata, nil
+	}
 
-	// pendingChanges, err := s.appDeps.Client.GetServiceChanges(
-	// 	s.context.SelectedSot.Address,
-	// 	changeMetadata,
-	// )
-	// if err != nil {
-	// 	return nil, nil, err
-	// }
+	pendingChanges, err := s.appDeps.Client.GetServiceChanges(
+		s.context.SelectedSot.Address,
+		changeMetadata,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	// return pendingChanges, changeMetadata, nil
-	return nil, nil, nil
+	return pendingChanges, changeMetadata, nil
 }
 
 func (s *Service) ForceResync() error {
@@ -255,15 +251,10 @@ func (s *Service) SyncService() error {
 		return err
 	}
 
-	sotChanges, _, err := s.getSotServiceChanges(lastChangeID)
+	sotChanges, sotChangeMetadata, err := s.getSotServiceChanges(lastChangeID)
 	if err != nil {
 		return err
 	}
-
-	// sotChanges, sotChangeMetadata, err := s.getSotServiceChanges(lastChangeID)
-	// if err != nil {
-	// 	return err
-	// }
 
 	var appliedOnSot *contract.PendingServiceChange
 	if replicaChanges != nil {
@@ -308,18 +299,15 @@ func (s *Service) SyncService() error {
 			replicaChanges.ServiceChangeDataList[serviceID] = serviceChangeData
 		}
 
-		// appliedOnSot, err = s.appDeps.Client.SyncService(
-		// 	s.context.SelectedSot.Address,
-		// 	sotChangeMetadata,
-		// 	// &tacenvacontract.ChangeMetadata{
-		// 	// 	Count:    sotChangeMetadata.Count,
-		// 	// 	ChangeID: lastChangeID,
-		// 	// },
-		// 	replicaChanges,
-		// )
-		// if err != nil {
-		// 	return err
-		// }
+		replicaChanges.Metadata = *sotChangeMetadata
+
+		appliedOnSot, err = s.appDeps.Client.SyncService(
+			s.context.SelectedSot.Address,
+			replicaChanges,
+		)
+		if err != nil {
+			return err
+		}
 
 		// debug.LogJSON("applied on sot", appliedOnSot)
 
@@ -527,7 +515,7 @@ func (s *Service) AllAccessGroup(refresh bool) ([]tacenvaentity.AccessGroup, err
 	}
 
 	if refresh && s.context.IsRemote {
-		groups, err := s.appDeps.Client.GetAllAccessGroup(
+		groups, err := s.appDeps.Client.GetServiceAllAccessGroup(
 			s.context.SelectedSot.Address,
 		)
 		if err != nil {

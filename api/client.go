@@ -493,6 +493,82 @@ func (c *Client) do(
 	return nil
 }
 
+func (c *Client) doRaw(
+	method string,
+	address string,
+	path string,
+	data []byte,
+) ([]byte, error) {
+	requestURL := strings.TrimRight(address, "/") +
+		"/" +
+		strings.TrimLeft(path, "/")
+
+	req, err := http.NewRequest(
+		method,
+		requestURL,
+		bytes.NewReader(data),
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"create request: %w",
+			err,
+		)
+	}
+
+	req.Header.Set(
+		"Accept",
+		"application/octet-stream",
+	)
+
+	req.Header.Set(
+		"Content-Type",
+		"application/octet-stream",
+	)
+
+	if c.Token == "" {
+		return nil, fmt.Errorf(
+			"authentication token is required",
+		)
+	}
+
+	req.Header.Set(
+		"Authorization",
+		"Bearer "+c.Token,
+	)
+
+	httpClient, err := c.httpClient(
+		strings.TrimRight(address, "/"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"request failed: %w",
+			err,
+		)
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 ||
+		resp.StatusCode >= 300 {
+		return nil, parseHTTPError(resp)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"read response: %w",
+			err,
+		)
+	}
+
+	return body, nil
+}
+
 func (c *Client) httpClient(
 	address string,
 ) (*http.Client, error) {

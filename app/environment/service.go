@@ -54,10 +54,6 @@ func (s *Service) List() ([]tacvarsentity.Environment, bool, error) {
 		err             error
 	)
 
-	// if err := s.setEnvironmentConfig(""); err != nil {
-	// 	return nil, false, err
-	// }
-
 	if !s.context.IsRemote {
 		environmentList, err = s.environmentService.Sot.List(
 			s.context.AuthorizedUser,
@@ -110,17 +106,15 @@ func (s *Service) List() ([]tacvarsentity.Environment, bool, error) {
 			)
 		}
 
-		// sotChangeCount, err := s.appDeps.Client.GetEnvironmentChangesCount(
-		// 	s.context.SelectedSot.Address,
-		// 	lastChangeID,
-		// )
-		// if err != nil {
-		// 	return environmentList, false, err
-		// }
+		sotChangeCount, err := s.appDeps.Client.GetEnvironmentChangesCount(
+			s.context.SelectedSot.Address,
+			lastChangeID,
+		)
+		if err != nil {
+			return environmentList, false, err
+		}
 
-		// needSync := (replicaChangeMetadata.Count + sotChangeCount.Count) > 0
-		needSync := true
-
+		needSync := (replicaChangeMetadata.Count + sotChangeCount.Count) > 0
 		return environmentList, needSync, nil
 
 	default:
@@ -172,28 +166,27 @@ func (s *Service) getReplicaEnvironmentChanges(
 func (s *Service) getSotEnvironmentChanges(
 	lastChangeID string,
 ) (*contract.PendingEnvironmentChange, *tacenvacontract.ChangeMetadata, error) {
-	// changeMetadata, err := s.appDeps.Client.GetEnvironmentChangesCount(
-	// 	s.context.SelectedSot.Address,
-	// 	lastChangeID,
-	// )
-	// if err != nil {
-	// 	return nil, nil, err
-	// }
+	changeMetadata, err := s.appDeps.Client.GetEnvironmentChangesCount(
+		s.context.SelectedSot.Address,
+		lastChangeID,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	// if changeMetadata.Count == 0 {
-	// 	return nil, changeMetadata, nil
-	// }
+	if changeMetadata.Count == 0 {
+		return nil, changeMetadata, nil
+	}
 
-	// pendingChanges, err := s.appDeps.Client.GetEnvironmentChanges(
-	// 	s.context.SelectedSot.Address,
-	// 	changeMetadata,
-	// )
-	// if err != nil {
-	// 	return nil, nil, err
-	// }
+	pendingChanges, err := s.appDeps.Client.GetEnvironmentChanges(
+		s.context.SelectedSot.Address,
+		changeMetadata,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	// return pendingChanges, changeMetadata, nil
-	return nil, nil, nil
+	return pendingChanges, changeMetadata, nil
 }
 
 func (s *Service) ForceResync() error {
@@ -264,15 +257,10 @@ func (s *Service) SyncEnvironment() error {
 		return err
 	}
 
-	sotChanges, _, err := s.getSotEnvironmentChanges(lastChangeID)
+	sotChanges, sotChangeMetadata, err := s.getSotEnvironmentChanges(lastChangeID)
 	if err != nil {
 		return err
 	}
-
-	// sotChanges, sotChangeMetadata, err := s.getSotEnvironmentChanges(lastChangeID)
-	// if err != nil {
-	// 	return err
-	// }
 
 	var appliedOnSot *contract.PendingEnvironmentChange
 
@@ -333,14 +321,15 @@ func (s *Service) SyncEnvironment() error {
 			replicaChanges.EnvironmentChangeDataList[environmentID] = environmentChangeData
 		}
 
-		// appliedOnSot, err = s.appDeps.Client.SyncEnvironment(
-		// 	s.context.SelectedSot.Address,
-		// 	sotChangeMetadata,
-		// 	replicaChanges,
-		// )
-		// if err != nil {
-		// 	return err
-		// }
+		replicaChanges.Metadata = *sotChangeMetadata
+
+		appliedOnSot, err = s.appDeps.Client.SyncEnvironment(
+			s.context.SelectedSot.Address,
+			replicaChanges,
+		)
+		if err != nil {
+			return err
+		}
 
 		// debug.LogJSON("applied on sot", appliedOnSot)
 
@@ -394,13 +383,9 @@ func (s *Service) CreateEnvironment(
 		return err
 	}
 
-	// if err := s.setEnvironmentConfig(serviceID); err != nil {
-	// 	return err
-	// }
-
 	if !s.context.IsRemote {
 		if isLocalEnvironment {
-			return s.environmentService.Sot.Local.Create(*s.masterKey)
+			return s.environmentService.Sot.Local.Create(serviceID, *s.masterKey)
 		}
 
 		var syncChangeID string
@@ -416,7 +401,7 @@ func (s *Service) CreateEnvironment(
 	}
 
 	if isLocalEnvironment {
-		return s.environmentService.Replica.Local.Create(*s.masterKey)
+		return s.environmentService.Replica.Local.Create(serviceID, *s.masterKey)
 	}
 
 	var syncChangeID string
@@ -456,10 +441,6 @@ func (s *Service) UpdateEnvironment(
 	}); err != nil {
 		return err
 	}
-
-	// if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
-	// 	return err
-	// }
 
 	var syncChangeID string
 
@@ -528,13 +509,9 @@ func (s *Service) DeleteEnvironment(
 		}
 	}
 
-	// if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
-	// 	return err
-	// }
-
 	if !s.context.IsRemote {
 		if isLocal {
-			return s.environmentService.Sot.Local.Delete()
+			return s.environmentService.Sot.Local.Delete(serviceID)
 		}
 
 		var syncChangeID string
@@ -547,7 +524,7 @@ func (s *Service) DeleteEnvironment(
 	}
 
 	if isLocal {
-		return s.environmentService.Replica.Local.Delete()
+		return s.environmentService.Replica.Local.Delete(serviceID)
 	}
 
 	var syncChangeID string
@@ -578,37 +555,4 @@ func (s *Service) GetWrappedEnvironmentKey(
 	}
 
 	return s.environmentService.Replica.GetWrappedKey(environmentID)
-}
-
-func (s *Service) AllAccessGroup(
-	refresh bool,
-) ([]tacenvaentity.AccessGroup, error) {
-	currentGroup, err := s.environmentService.AllAccessGroup(
-		s.context.SelectedSot.ID,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	if refresh && s.context.IsRemote {
-		groups, err := s.appDeps.Client.GetAllAccessGroup(
-			s.context.SelectedSot.Address,
-		)
-		if err != nil {
-			return currentGroup, err
-		}
-
-		err = s.environmentService.SyncGroups(
-			s.context.SelectedSot.ID,
-			groups,
-			nil,
-		)
-		if err != nil {
-			return currentGroup, err
-		}
-
-		currentGroup = groups
-	}
-
-	return currentGroup, nil
 }
