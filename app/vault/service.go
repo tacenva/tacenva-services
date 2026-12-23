@@ -9,6 +9,7 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
+	"github.com/tacenva/tacenva-core/config"
 	tacenvaentity "github.com/tacenva/tacenva-core/entity"
 	"github.com/tacenva/tacenva-core/util/keyring"
 	operationsEntity "github.com/tacenva/tacenva-services/entity"
@@ -209,7 +210,12 @@ func (s *Service) ForceResync() error {
 		return errors.New("source of truth is unreachable")
 	}
 
-	vaultDir := s.appDeps.Config.VaultDir()
+	// [its solved separately for v2, use v2 for next changes]
+	vaultDir := s.appDeps.Config.Path(
+		config.NodeDirName,
+		s.context.SelectedSot.ID,
+		"vault",
+	)
 
 	entries, err := os.ReadDir(vaultDir)
 	if err != nil && !os.IsNotExist(err) {
