@@ -54,9 +54,9 @@ func (s *Service) List() ([]tacvarsentity.Environment, bool, error) {
 		err             error
 	)
 
-	if err := s.setEnvironmentConfig(""); err != nil {
-		return nil, false, err
-	}
+	// if err := s.setEnvironmentConfig(""); err != nil {
+	// 	return nil, false, err
+	// }
 
 	if !s.context.IsRemote {
 		environmentList, err = s.environmentService.Sot.List(
@@ -381,23 +381,6 @@ func (s *Service) SyncEnvironment() error {
 	)
 }
 
-func (s *Service) setEnvironmentConfig(
-	serviceID string,
-) error {
-	environmentDir := s.appDeps.Config.EnvironmentDir(
-		&s.context.SelectedSot.ID,
-		serviceID,
-	)
-	if !s.context.IsRemote {
-		s.environmentService.Sot.SetConfig(environmentDir)
-		return nil
-	}
-	return s.environmentService.Replica.SetConfig(
-		environmentDir,
-		*s.masterKey,
-	)
-}
-
 func (s *Service) CreateEnvironment(
 	serviceID string,
 	environmentName string,
@@ -411,9 +394,9 @@ func (s *Service) CreateEnvironment(
 		return err
 	}
 
-	if err := s.setEnvironmentConfig(serviceID); err != nil {
-		return err
-	}
+	// if err := s.setEnvironmentConfig(serviceID); err != nil {
+	// 	return err
+	// }
 
 	if !s.context.IsRemote {
 		if isLocalEnvironment {
@@ -474,9 +457,9 @@ func (s *Service) UpdateEnvironment(
 		return err
 	}
 
-	if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
-		return err
-	}
+	// if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
+	// 	return err
+	// }
 
 	var syncChangeID string
 
@@ -545,9 +528,9 @@ func (s *Service) DeleteEnvironment(
 		}
 	}
 
-	if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
-		return err
-	}
+	// if err := s.setEnvironmentConfig(environmentData.ServiceID); err != nil {
+	// 	return err
+	// }
 
 	if !s.context.IsRemote {
 		if isLocal {
@@ -557,7 +540,7 @@ func (s *Service) DeleteEnvironment(
 		var syncChangeID string
 		return s.environmentService.Sot.Delete(
 			s.context.AuthorizedUser,
-			environmentData.ID,
+			environmentData,
 			s.context.SelectedSot.ID,
 			&syncChangeID,
 		)
@@ -570,7 +553,7 @@ func (s *Service) DeleteEnvironment(
 	var syncChangeID string
 
 	if err := s.environmentService.Replica.Delete(
-		environmentData.ID,
+		environmentData,
 		s.context.SelectedSot.ID,
 		&syncChangeID,
 	); err != nil {
