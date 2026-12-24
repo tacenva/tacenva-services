@@ -351,7 +351,7 @@ func (s *Service) SelectVault(
 		return err
 	}
 
-	recordsBlob, err := s.appDeps.Client.GetRecordBlob(
+	recordsBlob, err := s.appDeps.Client.GetVaultRecordBlob(
 		s.context.SelectedSot.Address,
 		vault.ID,
 	)

@@ -322,7 +322,7 @@ func (s *Service) SyncService() error {
 				return err
 			}
 
-			if err := s.appDeps.Client.StoreRecordBlob(
+			if err := s.appDeps.Client.StoreEnvironmentKeyBlob(
 				s.context.SelectedSot.Address,
 				serviceID,
 				recordBlob,

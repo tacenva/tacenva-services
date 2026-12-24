@@ -345,8 +345,10 @@ func (s *Service) SyncEnvironment() error {
 					return err
 				}
 
-				if err := s.appDeps.Client.StoreRecordBlob(
+				serviceID := appliedOnSot.EnvironmentChangeDataList[environmentID].Environment.ServiceID
+				if err := s.appDeps.Client.StoreEnvironmentValueBlob(
 					s.context.SelectedSot.Address,
+					serviceID,
 					environmentID,
 					recordBlob,
 				); err != nil {

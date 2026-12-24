@@ -76,7 +76,7 @@ func (c *Client) SyncVault(
 	return &successList, nil
 }
 
-func (c *Client) GetRecordBlob(
+func (c *Client) GetVaultRecordBlob(
 	address string,
 	vaultID string,
 ) ([]byte, error) {
@@ -93,7 +93,7 @@ func (c *Client) GetRecordBlob(
 	)
 }
 
-func (c *Client) StoreRecordBlob(
+func (c *Client) StoreVaultRecordBlob(
 	address string,
 	vaultID string,
 	data []byte,

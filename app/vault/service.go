@@ -329,7 +329,7 @@ func (s *Service) SyncVault() error {
 				return err
 			}
 
-			if err := s.appDeps.Client.StoreRecordBlob(
+			if err := s.appDeps.Client.StoreVaultRecordBlob(
 				s.context.SelectedSot.Address,
 				vaultID,
 				recordBlob,

@@ -3,6 +3,7 @@ package environmentrecord
 import (
 	"errors"
 
+	"github.com/tacenva/database"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacvars-core/entity"
 	"github.com/tacenva/tacvars-core/environmentkey"
@@ -72,13 +73,27 @@ func (s *Service) SetConfig(
 		serviceID,
 	)
 
-	if err := s.environmentkeyService.Local.SetConfig(
+	err := s.environmentkeyService.Local.SetConfig(
 		environmentDir,
 		s.context.SelectedSot.ID,
 		serviceID,
 		"environment_key",
 		unwrappedServiceKey,
-	); err != nil {
+	)
+
+	if errors.Is(err, database.ErrFileNotFound) {
+		recordsBlob, fetchErr := s.appDeps.Client.GetEnvironmentKeyBlob(
+			s.context.SelectedSot.Address,
+			serviceID,
+		)
+		if fetchErr != nil {
+			return fetchErr
+		}
+
+		if storeErr := s.environmentkeyService.Local.StoreBlob(recordsBlob); storeErr != nil {
+			return storeErr
+		}
+	} else if err != nil {
 		return err
 	}
 
@@ -112,13 +127,32 @@ func (s *Service) setEnvValueServiceConfig(
 		accessKey = string(key)
 	}
 
-	return s.environmentvalueService.Local.SetConfig(
+	err := s.environmentvalueService.Local.SetConfig(
 		environmentDir,
 		s.context.SelectedSot.ID,
 		s.serviceID,
 		environmentID,
 		accessKey,
 	)
+
+	if errors.Is(err, database.ErrFileNotFound) {
+		recordsBlob, fetchErr := s.appDeps.Client.GetEnvironmentValueBlob(
+			s.context.SelectedSot.Address,
+			s.serviceID,
+			environmentID,
+		)
+		if fetchErr != nil {
+			return fetchErr
+		}
+
+		if storeErr := s.environmentvalueService.Local.StoreBlob(recordsBlob); storeErr != nil {
+			return storeErr
+		}
+	} else if err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (s *Service) saveKeyRecords(
