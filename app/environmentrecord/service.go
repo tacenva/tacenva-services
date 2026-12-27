@@ -2,14 +2,18 @@ package environmentrecord
 
 import (
 	"errors"
+	"fmt"
+	"sort"
 
-	"github.com/tacenva/database"
-	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacvars-core/entity"
 	"github.com/tacenva/tacvars-core/environmentkey"
+	"github.com/tacenva/tacvars-core/environmentrecord"
 	"github.com/tacenva/tacvars-core/environmentvalue"
 
+	tacenvacontract "github.com/tacenva/tacenva-core/contract"
 	"github.com/tacenva/tacenva-services/app"
+	operationsentity "github.com/tacenva/tacenva-services/entity"
+	tacvarscontract "github.com/tacenva/tacvars-core/contract"
 )
 
 var (
@@ -18,263 +22,205 @@ var (
 
 const LocalEnvironmentID = environmentvalue.LocalEnvironmentValueFilename
 
-type EnvironmentAccessKeys = map[EnvironmentID][]byte
-
 type Service struct {
 	appDeps *app.Deps
 	context *app.Context
 
-	environmentkeyService   *environmentkey.LocalService
-	environmentvalueService *environmentvalue.LocalService
-
-	serviceID             string
-	environmentAccessKeys EnvironmentAccessKeys
-
-	masterKey *string
+	environmentRecordService *environmentrecord.LocalService
+	AccessKeys               environmentrecord.EnvironmentAccessKeys
 }
 
 func NewService(
 	appDeps *app.Deps,
 	context *app.Context,
-
-	environmentkeyService *environmentkey.LocalService,
-	environmentvalueService *environmentvalue.LocalService,
-
-	masterKey string,
+	environmentRecordService *environmentrecord.LocalService,
 ) *Service {
 	return &Service{
-		appDeps: appDeps,
-		context: context,
-
-		environmentkeyService:   environmentkeyService,
-		environmentvalueService: environmentvalueService,
-
-		masterKey: &masterKey,
+		appDeps:                  appDeps,
+		context:                  context,
+		environmentRecordService: environmentRecordService,
 	}
 }
 
 func (s *Service) SetConfig(
-	serviceID string,
-	unwrappedServiceKey string,
-	environmentAccessKeys EnvironmentAccessKeys,
+	wrappedServiceAccessKey string,
+	environments []entity.Environment,
 ) error {
-	if err := genericerror.ValidateRequired(map[string]any{
-		"app deps":              s.appDeps,
-		"app deps config":       s.appDeps.Config,
-		"context":               s.context,
-		"selected sot":          s.context.SelectedSot,
-		"service ID":            serviceID,
-		"unwrapped service key": unwrappedServiceKey,
-	}); err != nil {
-		return err
-	}
-	environmentDir := s.appDeps.Config.EnvironmentDir(
-		&s.context.SelectedSot.ID,
-		serviceID,
+	unwrappedServiceKey, err := s.context.SelectedSot.AccessGroup.KeyPair.Open(
+		wrappedServiceAccessKey,
 	)
-
-	err := s.environmentkeyService.Local.SetConfig(
-		environmentDir,
-		s.context.SelectedSot.ID,
-		serviceID,
-		"environment_key",
-		unwrappedServiceKey,
-	)
-
-	if errors.Is(err, database.ErrFileNotFound) {
-		recordsBlob, fetchErr := s.appDeps.Client.GetEnvironmentKeyBlob(
-			s.context.SelectedSot.Address,
-			serviceID,
+	if err != nil {
+		return fmt.Errorf(
+			"open service key: %w",
+			err,
 		)
-		if fetchErr != nil {
-			return fetchErr
-		}
-
-		if storeErr := s.environmentkeyService.Local.StoreBlob(recordsBlob); storeErr != nil {
-			return storeErr
-		}
-	} else if err != nil {
-		return err
 	}
 
-	s.environmentAccessKeys = environmentAccessKeys
-	s.serviceID = serviceID
-	return nil
-}
-
-func (s *Service) setEnvValueServiceConfig(
-	environmentID EnvironmentID,
-) error {
-	environmentDir := s.appDeps.Config.EnvironmentDir(
-		&s.context.SelectedSot.ID,
-		s.serviceID,
+	environmentAccessKeys := make(
+		map[environmentrecord.EnvironmentID]string,
+		len(environments),
 	)
 
-	var accessKey string
-
-	if environmentID == LocalEnvironmentID {
-		if s.masterKey == nil || *s.masterKey == "" {
-			return ErrForbidden
-		}
-
-		accessKey = *s.masterKey
-	} else {
-		key, ok := s.environmentAccessKeys[environmentID]
-		if !ok || len(key) == 0 {
-			return ErrForbidden
-		}
-
-		accessKey = string(key)
-	}
-
-	err := s.environmentvalueService.Local.SetConfig(
-		environmentDir,
-		s.context.SelectedSot.ID,
-		s.serviceID,
-		environmentID,
-		accessKey,
-	)
-
-	if errors.Is(err, database.ErrFileNotFound) {
-		recordsBlob, fetchErr := s.appDeps.Client.GetEnvironmentValueBlob(
-			s.context.SelectedSot.Address,
-			s.serviceID,
-			environmentID,
+	for _, env := range environments {
+		unwrappedKey, err := s.context.SelectedSot.AccessGroup.KeyPair.Open(
+			env.WrappedKey,
 		)
-		if fetchErr != nil {
-			return fetchErr
+		if err != nil {
+			return fmt.Errorf(
+				"open environment key %s: %w",
+				env.ID,
+				err,
+			)
 		}
 
-		if storeErr := s.environmentvalueService.Local.StoreBlob(recordsBlob); storeErr != nil {
-			return storeErr
-		}
-	} else if err != nil {
-		return err
+		environmentAccessKeys[env.ID] = string(unwrappedKey)
+	}
+
+	s.AccessKeys = environmentrecord.EnvironmentAccessKeys{
+		Service:      string(unwrappedServiceKey),
+		Environments: environmentAccessKeys,
 	}
 
 	return nil
-}
-
-func (s *Service) saveKeyRecords(
-	keyRecords *environmentkey.KeyItems,
-) error {
-	return s.environmentkeyService.Local.Save(
-		keyRecords,
-		nil,
-		"local",
-	)
-}
-
-func (s *Service) saveValueRecords(
-	valueRecords *environmentvalue.ValueItems,
-) error {
-	// debug.LogJSON("value records", valueRecords)
-	return s.environmentvalueService.Local.Save(
-		valueRecords,
-		nil,
-		"local",
-	)
 }
 
 func (s *Service) Save(
-	records *[]EnvironmentRecord,
+	serviceID string,
+	environmentIDs []string,
+	records *[]environmentrecord.EnvironmentRecord,
 ) error {
-	environmentkeyRecords := make(
-		environmentkey.KeyItems,
-		0,
-		len(*records),
-	)
-
-	environmentvalueRecords := make(
-		map[EnvironmentID]environmentvalue.ValueItems,
-	)
-
-	for _, record := range *records {
-		environmentkeyRecords = append(
-			environmentkeyRecords,
-			record.KeyItem,
-		)
+	if records == nil {
+		return nil
 	}
 
-	// debug.LogJSON("records before save", records)
+	sotID := s.context.SelectedSot.ID
+	serviceDir := s.appDeps.Config.ServiceDir(&sotID)
 
-	if err := s.saveKeyRecords(&environmentkeyRecords); err != nil {
+	lastKeyChangeID, lastValueChangeIDs, err := s.environmentRecordService.GetSyncLatestChangeId(
+		sotID,
+		serviceID,
+		environmentIDs,
+	)
+	if err != nil {
 		return err
 	}
 
-	// debug.LogJSON("records after save", records)
+	formattedLastValueChangeIDs := make(
+		map[environmentrecord.EnvironmentID]*string,
+		len(lastValueChangeIDs),
+	)
 
-	for _, record := range *records {
-		if record.ValueItems == nil {
-			continue
-		}
-
-		for environmentID, valueRecord := range *record.ValueItems {
-			valueRecord.Object.ID = record.KeyItem.Object.ID
-
-			environmentvalueRecords[environmentID] = append(
-				environmentvalueRecords[environmentID],
-				&valueRecord,
-			)
-		}
+	for environmentID, valueChangeID := range lastValueChangeIDs {
+		changeID := valueChangeID
+		formattedLastValueChangeIDs[environmentID] = &changeID
 	}
 
-	for environmentID, valueRecords := range environmentvalueRecords {
-		if err := s.setEnvValueServiceConfig(environmentID); err != nil {
-			return err
-		}
+	environmentAccess := environmentrecord.EnvironmentAccess{
+		AccessKey:         s.AccessKeys,
+		LastKeyChangeID:   &lastKeyChangeID,
+		LastValueChangeID: formattedLastValueChangeIDs,
+	}
 
-		if err := s.saveValueRecords(&valueRecords); err != nil {
-			return err
-		}
+	if s.context.IsRemote {
+		err = s.environmentRecordService.SaveOnReplica(
+			sotID,
+			serviceDir,
+			serviceID,
+			records,
+			environmentAccess,
+		)
+	} else {
+		err = s.environmentRecordService.SaveOnSot(
+			s.context.AuthorizedUser,
+			sotID,
+			serviceDir,
+			serviceID,
+			records,
+			environmentAccess,
+			s.context.AuthorizedUser.SotIdentity,
+		)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
+		return s.SyncRecord(serviceID, environmentIDs)
 	}
 
 	return nil
 }
 
-func (s *Service) GetEnvironmentRecords(
-	environmentIDs []EnvironmentID,
-) ([]EnvironmentRecord, bool, error) {
-	environmentKeyList, err := s.environmentkeyService.Local.List()
+func (s *Service) getEnvironmentRecords(
+	serviceDir,
+	serviceID string,
+	environmentIDs []environmentrecord.EnvironmentID,
+) ([]environmentrecord.EnvironmentRecord, error) {
+	environmentKeyList, err := s.environmentRecordService.KeyList(
+		serviceDir,
+		serviceID,
+		s.AccessKeys.Service,
+	)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
-	type EnvKeyID = string
-
-	environmentvalueList := make(
-		map[EnvironmentID]map[EnvKeyID]*entity.EnvironmentValue,
+	environmentValueList := make(
+		map[environmentrecord.EnvironmentID]map[string]*entity.EnvironmentValue,
 		len(environmentIDs),
 	)
 
 	for _, environmentID := range environmentIDs {
-		if err := s.setEnvValueServiceConfig(
+		valueRecords, err := s.environmentRecordService.ValueList(
+			serviceDir,
+			serviceID,
 			environmentID,
-		); err != nil {
-			return nil, false, err
+			s.AccessKeys.Environments[environmentID],
+		)
+		if err != nil {
+			return nil, err
 		}
 
-		environmentvalueList[environmentID], err =
-			s.environmentvalueService.Local.List()
-		if err != nil {
-			return nil, false, err
+		valueRecordMap := make(
+			map[string]*entity.EnvironmentValue,
+			len(valueRecords),
+		)
+
+		for _, valueRecord := range valueRecords {
+			valueRecordMap[valueRecord.ID] = valueRecord
 		}
+
+		environmentValueList[environmentID] = valueRecordMap
 	}
 
 	environmentRecords := make(
-		[]EnvironmentRecord,
+		[]environmentrecord.EnvironmentRecord,
 		0,
 		len(environmentKeyList),
 	)
 
-	for envKeyID, keyRecord := range environmentKeyList {
+	environmentKeyIDs := make([]string, 0, len(environmentKeyList))
+
+	for envKeyID := range environmentKeyList {
+		environmentKeyIDs = append(
+			environmentKeyIDs,
+			envKeyID,
+		)
+	}
+
+	sort.Strings(environmentKeyIDs)
+
+	for _, envKeyID := range environmentKeyIDs {
+		keyRecord := environmentKeyList[envKeyID]
+
 		valueItems := make(
-			map[EnvironmentID]environmentvalue.ValueItem,
+			map[environmentrecord.EnvironmentID]environmentvalue.ValueItem,
 			len(environmentIDs),
 		)
 
 		for _, environmentID := range environmentIDs {
-			valueRecord := environmentvalueList[environmentID][envKeyID]
+			valueRecord := environmentValueList[environmentID][envKeyID]
 			if valueRecord != nil {
 				valueItems[environmentID] = environmentvalue.ValueItem{
 					Object: valueRecord,
@@ -284,7 +230,7 @@ func (s *Service) GetEnvironmentRecords(
 
 		environmentRecords = append(
 			environmentRecords,
-			EnvironmentRecord{
+			environmentrecord.EnvironmentRecord{
 				KeyItem: &environmentkey.KeyItem{
 					Object: keyRecord,
 				},
@@ -293,5 +239,247 @@ func (s *Service) GetEnvironmentRecords(
 		)
 	}
 
+	return environmentRecords, nil
+}
+
+func (s *Service) GetEnvironmentRecords(
+	serviceID string,
+	environmentIDs []environmentrecord.EnvironmentID,
+) ([]environmentrecord.EnvironmentRecord, bool, error) {
+	sotID := s.context.SelectedSot.ID
+	serviceDir := s.appDeps.Config.ServiceDir(&sotID)
+
+	environmentRecords, err := s.getEnvironmentRecords(
+		serviceDir,
+		serviceID,
+		environmentIDs,
+	)
+	if err != nil {
+		return environmentRecords, true, err
+	}
+
+	if !s.appDeps.Client.IsReachable(
+		s.context.SelectedSot.Address,
+	) {
+		return environmentRecords, false, nil
+	}
+
+	switch s.context.SelectedSot.SyncMode {
+	case operationsentity.SyncModeAuto:
+		if err := s.SyncRecord(
+			serviceID,
+			environmentIDs,
+		); err != nil {
+			return environmentRecords, true, err
+		}
+
+		environmentRecords, err := s.getEnvironmentRecords(
+			serviceDir,
+			serviceID,
+			environmentIDs,
+		)
+		if err != nil {
+			return environmentRecords, true, err
+		}
+
+		return environmentRecords, false, nil
+
+	case operationsentity.SyncModeManual:
+		lastKeyChangeID, lastValueChangeIDs, err := s.environmentRecordService.GetSyncLatestChangeId(
+			sotID,
+			serviceID,
+			environmentIDs,
+		)
+		if err != nil {
+			return environmentRecords, true, err
+		}
+
+		keyTotalChanges, valuesTotalChanges, err := s.environmentRecordService.GetChangeCount(
+			sotID,
+			serviceID,
+			environmentIDs,
+			lastKeyChangeID,
+			lastValueChangeIDs,
+		)
+		if err != nil {
+			return environmentRecords, true, err
+		}
+
+		totalChangeMetadata := &tacvarscontract.EnvironmentRecordChangeMetadata{
+			Key: tacenvacontract.ChangeMetadata{
+				Count: keyTotalChanges,
+			},
+			Values: make(
+				map[tacvarscontract.EnvironmentID]tacenvacontract.ChangeMetadata,
+				len(valuesTotalChanges),
+			),
+		}
+
+		for environmentID, valueTotalChange := range valuesTotalChanges {
+			totalChangeMetadata.Values[environmentID] = tacenvacontract.ChangeMetadata{
+				Count: valueTotalChange,
+			}
+		}
+
+		err = s.appDeps.Client.PopulateEnvironmentRecordChangeCount(
+			s.context.SelectedSot.Address,
+			totalChangeMetadata,
+		)
+		if err != nil {
+			return environmentRecords, true, err
+		}
+
+		if totalChangeMetadata.Key.Count > 0 {
+			return environmentRecords, true, nil
+		}
+
+		for _, changeMetadata := range totalChangeMetadata.Values {
+			if changeMetadata.Count > 0 {
+				return environmentRecords, true, nil
+			}
+		}
+	}
+
 	return environmentRecords, false, nil
+}
+
+func (s *Service) getLocalRecordChanges(
+	sotID,
+	serviceDir string,
+	serviceID string,
+	environmentIDs []environmentrecord.EnvironmentID,
+	lastKeyChangeID string,
+	lastValueChangeIDs map[environmentrecord.EnvironmentID]string,
+) (*tacvarscontract.PendingEnvironmentRecordChange, error) {
+	localKeyTotalChanges, localValuesTotalChanges, err := s.environmentRecordService.GetChangeCount(
+		sotID,
+		serviceID,
+		environmentIDs,
+		lastKeyChangeID,
+		lastValueChangeIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	localChangeMetadata := &tacvarscontract.EnvironmentRecordChangeMetadata{
+		Key: tacenvacontract.ChangeMetadata{
+			Count: localKeyTotalChanges,
+		},
+		Values: make(
+			map[tacvarscontract.EnvironmentID]tacenvacontract.ChangeMetadata,
+			len(localValuesTotalChanges),
+		),
+	}
+
+	for environmentID, valueTotalChange := range localValuesTotalChanges {
+		localChangeMetadata.Values[environmentID] = tacenvacontract.ChangeMetadata{
+			Count: valueTotalChange,
+		}
+	}
+
+	return s.environmentRecordService.GetChangesAfter(
+		sotID,
+		serviceDir,
+		serviceID,
+		localChangeMetadata,
+	)
+}
+
+func (s *Service) getClientRecordChanges(
+	lastKeyChangeID string,
+	lastValueChangeIDs map[environmentrecord.EnvironmentID]string,
+) (*tacvarscontract.PendingEnvironmentRecordChange, error) {
+	clientChangeMetadata := tacvarscontract.EnvironmentRecordChangeMetadata{
+		Key: tacenvacontract.ChangeMetadata{
+			ChangeID: lastKeyChangeID,
+		},
+		Values: make(
+			map[tacvarscontract.EnvironmentID]tacenvacontract.ChangeMetadata,
+			len(lastValueChangeIDs),
+		),
+	}
+
+	for environmentID, lastValueChangeID := range lastValueChangeIDs {
+		clientChangeMetadata.Values[environmentID] = tacenvacontract.ChangeMetadata{
+			ChangeID: lastValueChangeID,
+		}
+	}
+
+	if err := s.appDeps.Client.PopulateEnvironmentRecordChangeCount(
+		s.context.SelectedSot.Address,
+		&clientChangeMetadata,
+	); err != nil {
+		return nil, err
+	}
+
+	return s.appDeps.Client.GetEnvironmentRecordChanges(
+		s.context.SelectedSot.Address,
+		&clientChangeMetadata,
+	)
+}
+
+func (s *Service) SyncRecord(
+	serviceID string,
+	environmentIDs []environmentrecord.EnvironmentID,
+) error {
+	sotID := s.context.SelectedSot.ID
+	serviceDir := s.appDeps.Config.ServiceDir(&sotID)
+
+	lastKeyChangeID, lastValueChangeIDs, err := s.environmentRecordService.GetSyncLatestChangeId(
+		sotID,
+		serviceID,
+		environmentIDs,
+	)
+	if err != nil {
+		return err
+	}
+
+	localRecordChange, err := s.getLocalRecordChanges(
+		sotID,
+		serviceDir,
+		serviceID,
+		environmentIDs,
+		lastKeyChangeID,
+		lastValueChangeIDs,
+	)
+	if err != nil {
+		return err
+	}
+
+	clientRecordChange, err := s.getClientRecordChanges(
+		lastKeyChangeID,
+		lastValueChangeIDs,
+	)
+	if err != nil {
+		return err
+	}
+
+	err = s.appDeps.Client.SyncEnvironmentRecord(
+		s.context.SelectedSot.Address,
+		localRecordChange,
+	)
+	if err != nil {
+		return err
+	}
+
+	if err := s.environmentRecordService.SyncRecordOnReplica(
+		sotID,
+		serviceDir,
+		serviceID,
+		clientRecordChange,
+		localRecordChange,
+	); err != nil {
+		return err
+	}
+
+	if err := s.environmentRecordService.SetSyncStateToBeLatest(
+		sotID,
+		serviceID,
+		environmentIDs,
+	); err != nil {
+		return err
+	}
+
+	return nil
 }

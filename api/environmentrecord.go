@@ -53,22 +53,15 @@ func (c *Client) PopulateEnvironmentRecordChangeCount(
 func (c *Client) SyncEnvironmentRecord(
 	address string,
 	changes any,
-) (*tacvarscontract.PendingEnvironmentRecordChange, error) {
+) error {
 	path := "/environment-record/sync"
 
-	var successList tacvarscontract.PendingEnvironmentRecordChange
-
-	err := c.Post(
+	return c.Post(
 		address,
 		path,
 		changes,
-		&successList,
+		nil,
 	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &successList, nil
 }
 
 func (c *Client) GetEnvironmentKeyBlob(

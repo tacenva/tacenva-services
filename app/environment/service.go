@@ -387,7 +387,8 @@ func (s *Service) CreateEnvironment(
 
 	if !s.context.IsRemote {
 		if isLocalEnvironment {
-			return s.environmentService.Sot.Local.Create(serviceID, *s.masterKey)
+			serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
+			return s.environmentService.Sot.Local.Create(serviceDir, serviceID, *s.masterKey)
 		}
 
 		var syncChangeID string
@@ -403,7 +404,8 @@ func (s *Service) CreateEnvironment(
 	}
 
 	if isLocalEnvironment {
-		return s.environmentService.Replica.Local.Create(serviceID, *s.masterKey)
+		serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
+		return s.environmentService.Replica.Local.Create(serviceDir, serviceID, *s.masterKey)
 	}
 
 	var syncChangeID string
@@ -513,7 +515,8 @@ func (s *Service) DeleteEnvironment(
 
 	if !s.context.IsRemote {
 		if isLocal {
-			return s.environmentService.Sot.Local.Delete(serviceID)
+			serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
+			return s.environmentService.Sot.Local.Delete(serviceDir, serviceID)
 		}
 
 		var syncChangeID string
@@ -526,7 +529,8 @@ func (s *Service) DeleteEnvironment(
 	}
 
 	if isLocal {
-		return s.environmentService.Replica.Local.Delete(serviceID)
+		serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
+		return s.environmentService.Replica.Local.Delete(serviceDir, serviceID)
 	}
 
 	var syncChangeID string
