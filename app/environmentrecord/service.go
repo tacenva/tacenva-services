@@ -12,6 +12,7 @@ import (
 	"github.com/tacenva/tacvars-core/environmentvalue"
 
 	tacenvacontract "github.com/tacenva/tacenva-core/contract"
+	"github.com/tacenva/tacenva-core/debug"
 	"github.com/tacenva/tacenva-services/app"
 	operationsentity "github.com/tacenva/tacenva-services/entity"
 	tacvarscontract "github.com/tacenva/tacvars-core/contract"
@@ -92,9 +93,9 @@ func (s *Service) Save(
 	serviceID string,
 	environmentIDs []string,
 	records *[]environmentrecord.EnvironmentRecord,
-) error {
+) (bool, error) {
 	if records == nil {
-		return nil
+		return false, nil
 	}
 
 	// debug.LogJSON("environment ids", environmentIDs)
@@ -103,30 +104,11 @@ func (s *Service) Save(
 	sotID := s.context.SelectedSot.ID
 	serviceDir := s.appDeps.Config.ServiceDir(&sotID)
 
-	lastKeyChangeID, lastValueChangeIDs, err := s.environmentRecordService.GetSyncLatestChangeId(
-		sotID,
-		serviceID,
-		environmentIDs,
-	)
-	if err != nil {
-		return err
-	}
-
-	formattedLastValueChangeIDs := make(
-		map[environmentrecord.EnvironmentID]*string,
-		len(lastValueChangeIDs),
-	)
-
-	for environmentID, valueChangeID := range lastValueChangeIDs {
-		changeID := valueChangeID
-		formattedLastValueChangeIDs[environmentID] = &changeID
-	}
-
 	environmentAccess := environmentrecord.EnvironmentAccess{
-		AccessKey:         s.AccessKeys,
-		LastKeyChangeID:   &lastKeyChangeID,
-		LastValueChangeID: formattedLastValueChangeIDs,
+		AccessKey: s.AccessKeys,
 	}
+
+	var err error
 
 	if s.context.IsRemote {
 		err = s.environmentRecordService.SaveOnReplica(
@@ -149,14 +131,14 @@ func (s *Service) Save(
 	}
 
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if s.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		return s.SyncRecord(serviceID, environmentIDs)
+		return false, s.SyncRecord(serviceID, environmentIDs)
 	}
 
-	return nil
+	return true, nil
 }
 
 func (s *Service) getEnvironmentRecords(
@@ -447,7 +429,8 @@ func (s *Service) getLocalRecordChanges(
 
 	localChangeMetadata := &tacvarscontract.EnvironmentRecordChangeMetadata{
 		Key: tacenvacontract.ChangeMetadata{
-			Count: localKeyTotalChanges,
+			ChangeID: lastKeyChangeID,
+			Count:    localKeyTotalChanges,
 		},
 		Values: make(
 			map[tacvarscontract.EnvironmentID]tacenvacontract.ChangeMetadata,
@@ -457,7 +440,8 @@ func (s *Service) getLocalRecordChanges(
 
 	for environmentID, valueTotalChange := range localValuesTotalChanges {
 		localChangeMetadata.Values[environmentID] = tacenvacontract.ChangeMetadata{
-			Count: valueTotalChange,
+			ChangeID: lastValueChangeIDs[environmentID],
+			Count:    valueTotalChange,
 		}
 	}
 
@@ -559,7 +543,8 @@ func (s *Service) SyncRecord(
 	if err != nil {
 		return err
 	}
-	// debug.LogJSON("clientRecord Change", clientRecordChange)
+	debug.LogJSON("clientRecord Change", clientRecordChange)
+	debug.LogJSON("localRecord Change", localRecordChange)
 
 	err = s.appDeps.Client.SyncEnvironmentRecord(
 		s.context.SelectedSot.Address,
