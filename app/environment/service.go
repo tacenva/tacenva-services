@@ -489,10 +489,10 @@ func (s *Service) UpdateEnvironment(
 func (s *Service) DeleteEnvironment(
 	serviceID string,
 	environmentData *tacvarsentity.Environment,
-	isLocal bool,
+	isLocalEnvironment bool,
 	masterKey string,
 ) error {
-	if !isLocal && environmentData == nil {
+	if !isLocalEnvironment && environmentData == nil {
 		return errors.New("environment is nil")
 	}
 
@@ -504,7 +504,7 @@ func (s *Service) DeleteEnvironment(
 		return err
 	}
 
-	if !isLocal {
+	if !isLocalEnvironment {
 		if err := genericerror.ValidateRequired(map[string]any{
 			"environment id":   environmentData.ID,
 			"environment name": environmentData.Name,
@@ -513,9 +513,9 @@ func (s *Service) DeleteEnvironment(
 		}
 	}
 
+	serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
 	if !s.context.IsRemote {
-		if isLocal {
-			serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
+		if isLocalEnvironment {
 			return s.environmentService.Sot.Local.Delete(serviceDir, serviceID)
 		}
 
@@ -528,8 +528,7 @@ func (s *Service) DeleteEnvironment(
 		)
 	}
 
-	if isLocal {
-		serviceDir := s.appDeps.Config.ServiceDir(&s.context.SelectedSot.ID)
+	if isLocalEnvironment {
 		return s.environmentService.Replica.Local.Delete(serviceDir, serviceID)
 	}
 

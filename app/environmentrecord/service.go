@@ -96,6 +96,9 @@ func (s *Service) Save(
 		return nil
 	}
 
+	// debug.LogJSON("environment ids", environmentIDs)
+	// debug.LogJSON("records list", records)
+
 	sotID := s.context.SelectedSot.ID
 	serviceDir := s.appDeps.Config.ServiceDir(&sotID)
 
