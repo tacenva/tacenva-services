@@ -9,7 +9,6 @@ import (
 	"github.com/tacenva/tacenva-services/app"
 	"github.com/tacenva/tacenva-services/app/sourceoftruth"
 
-	"github.com/tacenva/tacenva-core/debug"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/util/keyring"
 	"github.com/tacenva/tacpass-core/contract"
@@ -283,7 +282,7 @@ func (s *Service) SyncVault() error {
 
 			unwrappedVaultKey, err := writerGroupKeyPair.Open(vault.WrappedKey)
 			if err != nil {
-				debug.LogJSON("vault key", vault.WrappedKey)
+				// debug.LogJSON("vault key", vault.WrappedKey)
 				return err
 			}
 

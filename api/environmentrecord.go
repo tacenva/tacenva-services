@@ -60,9 +60,13 @@ func (c *Client) PopulateEnvironmentRecordChangeCount(
 
 func (c *Client) SyncEnvironmentRecord(
 	address string,
+	serviceID string,
 	changes any,
 ) error {
-	path := "/environment-record/sync"
+	path := fmt.Sprintf(
+		"/environment-record/%s/sync",
+		serviceID,
+	)
 
 	return c.Post(
 		address,

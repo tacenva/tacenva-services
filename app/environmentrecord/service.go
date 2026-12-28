@@ -343,11 +343,12 @@ func (s *Service) GetEnvironmentRecords(
 		return environmentRecords, false, nil
 	}
 
+	environmentIDsWithoutLocalID := withoutLocalID(environmentIDs)
 	switch s.context.SelectedSot.SyncMode {
 	case operationsentity.SyncModeAuto:
 		if err := s.SyncRecord(
 			serviceID,
-			environmentIDs,
+			environmentIDsWithoutLocalID,
 		); err != nil {
 			return environmentRecords, true, err
 		}
@@ -367,7 +368,7 @@ func (s *Service) GetEnvironmentRecords(
 		lastKeyChangeID, lastValueChangeIDs, err := s.environmentRecordService.GetSyncLatestChangeId(
 			sotID,
 			serviceID,
-			environmentIDs,
+			environmentIDsWithoutLocalID,
 		)
 		if err != nil {
 			return environmentRecords, true, err
@@ -376,7 +377,7 @@ func (s *Service) GetEnvironmentRecords(
 		keyTotalChanges, valuesTotalChanges, err := s.environmentRecordService.GetChangeCount(
 			sotID,
 			serviceID,
-			environmentIDs,
+			environmentIDsWithoutLocalID,
 			lastKeyChangeID,
 			lastValueChangeIDs,
 		)
@@ -487,6 +488,7 @@ func (s *Service) getClientRecordChanges(
 		}
 	}
 
+	// debug.LogJSON("clientChangeMetadata before", clientChangeMetadata)
 	if err := s.appDeps.Client.PopulateEnvironmentRecordChangeCount(
 		s.context.SelectedSot.Address,
 		serviceID,
@@ -495,11 +497,26 @@ func (s *Service) getClientRecordChanges(
 		return nil, err
 	}
 
+	// debug.LogJSON("clientChangeMetadata after", clientChangeMetadata)
 	return s.appDeps.Client.GetEnvironmentRecordChanges(
 		s.context.SelectedSot.Address,
 		serviceID,
 		&clientChangeMetadata,
 	)
+}
+
+func withoutLocalID(
+	environmentIDs []environmentrecord.EnvironmentID,
+) []environmentrecord.EnvironmentID {
+	result := make([]environmentrecord.EnvironmentID, 0, len(environmentIDs))
+
+	for _, id := range environmentIDs {
+		if id != LocalEnvironmentID {
+			result = append(result, id)
+		}
+	}
+
+	return result
 }
 
 func (s *Service) SyncRecord(
@@ -508,6 +525,8 @@ func (s *Service) SyncRecord(
 ) error {
 	sotID := s.context.SelectedSot.ID
 	serviceDir := s.appDeps.Config.ServiceDir(&sotID)
+
+	environmentIDs = withoutLocalID(environmentIDs)
 
 	lastKeyChangeID, lastValueChangeIDs, err := s.environmentRecordService.GetSyncLatestChangeId(
 		sotID,
@@ -538,9 +557,11 @@ func (s *Service) SyncRecord(
 	if err != nil {
 		return err
 	}
+	// debug.LogJSON("clientRecord Change", clientRecordChange)
 
 	err = s.appDeps.Client.SyncEnvironmentRecord(
 		s.context.SelectedSot.Address,
+		serviceID,
 		localRecordChange,
 	)
 	if err != nil {
