@@ -9,10 +9,14 @@ import (
 
 func (c *Client) GetEnvironmentRecordChanges(
 	address string,
+	serviceID string,
 	changeMetadata *tacvarscontract.EnvironmentRecordChangeMetadata,
 ) (*tacvarscontract.PendingEnvironmentRecordChange, error) {
 	var pendingChange tacvarscontract.PendingEnvironmentRecordChange
-	path := "/environment-record/changes"
+	path := fmt.Sprintf(
+		"/environment-record/%s/changes",
+		serviceID,
+	)
 
 	if err := c.Query(
 		address,
@@ -31,9 +35,13 @@ func (c *Client) GetEnvironmentRecordChanges(
 
 func (c *Client) PopulateEnvironmentRecordChangeCount(
 	address string,
+	serviceID string,
 	changeMetadata *tacvarscontract.EnvironmentRecordChangeMetadata,
 ) error {
-	path := "/environment-record/changes/count"
+	path := fmt.Sprintf(
+		"/environment-record/%s/changes/count",
+		serviceID,
+	)
 
 	if err := c.Query(
 		address,

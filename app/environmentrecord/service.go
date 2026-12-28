@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/tacenva/database"
 	"github.com/tacenva/tacvars-core/entity"
 	"github.com/tacenva/tacvars-core/environmentkey"
 	"github.com/tacenva/tacvars-core/environmentrecord"
@@ -169,7 +170,34 @@ func (s *Service) getEnvironmentRecords(
 		s.AccessKeys.Service,
 	)
 	if err != nil {
-		return nil, err
+		if !errors.Is(err, database.ErrFileNotFound) || !s.context.IsRemote {
+			return nil, err
+		}
+
+		recordBlob, err := s.appDeps.Client.GetEnvironmentKeyBlob(
+			s.context.SelectedSot.Address,
+			serviceID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if err := s.environmentRecordService.StoreKeyBlob(
+			serviceDir,
+			serviceID,
+			recordBlob,
+		); err != nil {
+			return nil, err
+		}
+
+		environmentKeyList, err = s.environmentRecordService.KeyList(
+			serviceDir,
+			serviceID,
+			s.AccessKeys.Service,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	environmentValueList := make(
@@ -178,14 +206,56 @@ func (s *Service) getEnvironmentRecords(
 	)
 
 	for _, environmentID := range environmentIDs {
+		accessKey := s.AccessKeys.Environments[environmentID]
+
 		valueRecords, err := s.environmentRecordService.ValueList(
 			serviceDir,
 			serviceID,
 			environmentID,
-			s.AccessKeys.Environments[environmentID],
+			accessKey,
 		)
 		if err != nil {
-			return nil, err
+			if !errors.Is(err, database.ErrFileNotFound) || !s.context.IsRemote {
+				return nil, err
+			}
+
+			if environmentID == LocalEnvironmentID {
+				if err := s.environmentRecordService.InitLocalEnvironment(
+					serviceDir,
+					serviceID,
+					accessKey,
+				); err != nil {
+					return nil, err
+				}
+			} else {
+				recordBlob, err := s.appDeps.Client.GetEnvironmentValueBlob(
+					s.context.SelectedSot.Address,
+					serviceID,
+					environmentID,
+				)
+				if err != nil {
+					return nil, err
+				}
+
+				if err := s.environmentRecordService.StoreValueBlob(
+					serviceDir,
+					serviceID,
+					environmentID,
+					recordBlob,
+				); err != nil {
+					return nil, err
+				}
+			}
+
+			valueRecords, err = s.environmentRecordService.ValueList(
+				serviceDir,
+				serviceID,
+				environmentID,
+				accessKey,
+			)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		valueRecordMap := make(
@@ -200,22 +270,19 @@ func (s *Service) getEnvironmentRecords(
 		environmentValueList[environmentID] = valueRecordMap
 	}
 
-	environmentRecords := make(
-		[]environmentrecord.EnvironmentRecord,
-		0,
-		len(environmentKeyList),
-	)
-
 	environmentKeyIDs := make([]string, 0, len(environmentKeyList))
 
 	for envKeyID := range environmentKeyList {
-		environmentKeyIDs = append(
-			environmentKeyIDs,
-			envKeyID,
-		)
+		environmentKeyIDs = append(environmentKeyIDs, envKeyID)
 	}
 
 	sort.Strings(environmentKeyIDs)
+
+	environmentRecords := make(
+		[]environmentrecord.EnvironmentRecord,
+		0,
+		len(environmentKeyIDs),
+	)
 
 	for _, envKeyID := range environmentKeyIDs {
 		keyRecord := environmentKeyList[envKeyID]
@@ -227,10 +294,12 @@ func (s *Service) getEnvironmentRecords(
 
 		for _, environmentID := range environmentIDs {
 			valueRecord := environmentValueList[environmentID][envKeyID]
-			if valueRecord != nil {
-				valueItems[environmentID] = environmentvalue.ValueItem{
-					Object: valueRecord,
-				}
+			if valueRecord == nil {
+				continue
+			}
+
+			valueItems[environmentID] = environmentvalue.ValueItem{
+				Object: valueRecord,
 			}
 		}
 
@@ -333,6 +402,7 @@ func (s *Service) GetEnvironmentRecords(
 
 		err = s.appDeps.Client.PopulateEnvironmentRecordChangeCount(
 			s.context.SelectedSot.Address,
+			serviceID,
 			totalChangeMetadata,
 		)
 		if err != nil {
@@ -397,6 +467,7 @@ func (s *Service) getLocalRecordChanges(
 }
 
 func (s *Service) getClientRecordChanges(
+	serviceID string,
 	lastKeyChangeID string,
 	lastValueChangeIDs map[environmentrecord.EnvironmentID]string,
 ) (*tacvarscontract.PendingEnvironmentRecordChange, error) {
@@ -418,6 +489,7 @@ func (s *Service) getClientRecordChanges(
 
 	if err := s.appDeps.Client.PopulateEnvironmentRecordChangeCount(
 		s.context.SelectedSot.Address,
+		serviceID,
 		&clientChangeMetadata,
 	); err != nil {
 		return nil, err
@@ -425,6 +497,7 @@ func (s *Service) getClientRecordChanges(
 
 	return s.appDeps.Client.GetEnvironmentRecordChanges(
 		s.context.SelectedSot.Address,
+		serviceID,
 		&clientChangeMetadata,
 	)
 }
@@ -458,6 +531,7 @@ func (s *Service) SyncRecord(
 	}
 
 	clientRecordChange, err := s.getClientRecordChanges(
+		serviceID,
 		lastKeyChangeID,
 		lastValueChangeIDs,
 	)

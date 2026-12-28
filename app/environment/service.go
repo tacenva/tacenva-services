@@ -227,10 +227,6 @@ func (s *Service) ForceResync() error {
 		}
 	}
 
-	if err := os.MkdirAll(serviceDir, 0700); err != nil {
-		return fmt.Errorf("failed to recreate replica environment directory: %w", err)
-	}
-
 	if err := s.environmentService.ResetSync(
 		s.context.SelectedSot.ID,
 	); err != nil {
