@@ -1,0 +1,136 @@
+package serviceenvironmenthub
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/tacenva/tacenva-services/app"
+
+	tacenvaentity "github.com/tacenva/tacenva-core/entity"
+	tacvarsentity "github.com/tacenva/tacvars-core/entity"
+	environmentcore "github.com/tacenva/tacvars-core/environment"
+	servicecore "github.com/tacenva/tacvars-core/service"
+)
+
+type Hub struct {
+	appDeps *app.Deps
+	context *app.Context
+
+	serviceCore     *servicecore.Service
+	environmentCore *environmentcore.Service
+
+	masterKey *string
+}
+
+func NewHub(
+	appDeps *app.Deps,
+	context *app.Context,
+	serviceService *servicecore.Service,
+	environmentService *environmentcore.Service,
+	masterKey *string,
+) *Hub {
+	return &Hub{
+		appDeps:         appDeps,
+		context:         context,
+		serviceCore:     serviceService,
+		environmentCore: environmentService,
+		masterKey:       masterKey,
+	}
+}
+
+func (h *Hub) AllAccessGroup(
+	refresh bool,
+) ([]tacenvaentity.AccessGroup, error) {
+	return h.allAccessGroup(refresh)
+}
+
+func (h *Hub) ServiceList() ([]tacvarsentity.Service, bool, error) {
+	return h.serviceList()
+}
+
+func (h *Hub) EnvironmentList() ([]tacvarsentity.Environment, bool, error) {
+	return h.environmentList()
+}
+
+func (h *Hub) Sync() error {
+	var wg sync.WaitGroup
+
+	var serviceErr error
+	var environmentErr error
+
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		serviceErr = h.syncService()
+	}()
+
+	go func() {
+		defer wg.Done()
+		environmentErr = h.syncEnvironment()
+	}()
+
+	wg.Wait()
+
+	return errors.Join(
+		serviceErr,
+		environmentErr,
+	)
+}
+
+func (h *Hub) ForceResync() error {
+	if h.context == nil {
+		return errors.New("context is nil")
+	}
+
+	if !h.context.IsRemote {
+		return errors.New("force resync is only available for remote nodes")
+	}
+
+	if h.context.SelectedSot == nil {
+		return errors.New("selected source of truth is nil")
+	}
+
+	if !h.appDeps.Client.IsReachable(
+		h.context.SelectedSot.Address,
+	) {
+		return errors.New("source of truth is unreachable")
+	}
+
+	serviceDir := h.appDeps.Config.ServiceDir(
+		&h.context.SelectedSot.ID,
+	)
+
+	entries, err := os.ReadDir(serviceDir)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf(
+			"failed to read replica service directory: %w",
+			err,
+		)
+	}
+
+	for _, entry := range entries {
+		path := filepath.Join(serviceDir, entry.Name())
+
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf(
+				"failed to remove replica service data %q: %w",
+				entry.Name(),
+				err,
+			)
+		}
+	}
+
+	if err := h.resetServiceSync(); err != nil {
+		return fmt.Errorf("reset service sync: %w", err)
+	}
+
+	if err := h.resetEnvironmentSync(); err != nil {
+		return fmt.Errorf("reset environment sync: %w", err)
+	}
+
+	return h.Sync()
+}
