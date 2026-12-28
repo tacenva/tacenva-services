@@ -45,6 +45,7 @@ func NewService(
 func (s *Service) SetConfig(
 	wrappedServiceAccessKey string,
 	environments []entity.Environment,
+	masterKey string,
 ) error {
 	unwrappedServiceKey, err := s.context.SelectedSot.AccessGroup.KeyPair.Open(
 		wrappedServiceAccessKey,
@@ -75,6 +76,8 @@ func (s *Service) SetConfig(
 
 		environmentAccessKeys[env.ID] = string(unwrappedKey)
 	}
+
+	environmentAccessKeys[LocalEnvironmentID] = masterKey
 
 	s.AccessKeys = environmentrecord.EnvironmentAccessKeys{
 		Service:      string(unwrappedServiceKey),
@@ -256,6 +259,10 @@ func (s *Service) GetEnvironmentRecords(
 	)
 	if err != nil {
 		return environmentRecords, true, err
+	}
+
+	if !s.context.IsRemote {
+		return environmentRecords, false, nil
 	}
 
 	if !s.appDeps.Client.IsReachable(
