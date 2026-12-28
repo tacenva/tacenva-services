@@ -385,9 +385,9 @@ func (s *Service) GetEnvironmentRecords(
 			return environmentRecords, true, err
 		}
 
-		totalChangeMetadata := &tacvarscontract.EnvironmentRecordChangeMetadata{
+		clientChangeMetadata := &tacvarscontract.EnvironmentRecordChangeMetadata{
 			Key: tacenvacontract.ChangeMetadata{
-				Count: keyTotalChanges,
+				ChangeID: lastKeyChangeID,
 			},
 			Values: make(
 				map[tacvarscontract.EnvironmentID]tacenvacontract.ChangeMetadata,
@@ -395,27 +395,29 @@ func (s *Service) GetEnvironmentRecords(
 			),
 		}
 
-		for environmentID, valueTotalChange := range valuesTotalChanges {
-			totalChangeMetadata.Values[environmentID] = tacenvacontract.ChangeMetadata{
-				Count: valueTotalChange,
+		for environmentID := range valuesTotalChanges {
+			clientChangeMetadata.Values[environmentID] = tacenvacontract.ChangeMetadata{
+				ChangeID: lastValueChangeIDs[environmentID],
 			}
 		}
 
 		err = s.appDeps.Client.PopulateEnvironmentRecordChangeCount(
 			s.context.SelectedSot.Address,
 			serviceID,
-			totalChangeMetadata,
+			clientChangeMetadata,
 		)
+
+		// debug.LogJSON("clientChange Metadata", clientChangeMetadata)
 		if err != nil {
 			return environmentRecords, true, err
 		}
 
-		if totalChangeMetadata.Key.Count > 0 {
+		if clientChangeMetadata.Key.Count+keyTotalChanges > 0 {
 			return environmentRecords, true, nil
 		}
 
-		for _, changeMetadata := range totalChangeMetadata.Values {
-			if changeMetadata.Count > 0 {
+		for environmentID, changeMetadata := range clientChangeMetadata.Values {
+			if changeMetadata.Count+valuesTotalChanges[environmentID] > 0 {
 				return environmentRecords, true, nil
 			}
 		}
