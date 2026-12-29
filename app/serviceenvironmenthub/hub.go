@@ -23,6 +23,8 @@ type Hub struct {
 	environmentCore *environmentcore.Service
 
 	masterKey *string
+
+	isWriter bool
 }
 
 func NewHub(
@@ -38,6 +40,7 @@ func NewHub(
 		serviceCore:     serviceService,
 		environmentCore: environmentService,
 		masterKey:       masterKey,
+		isWriter:        context.SelectedSot.Auth.Level.AllowsWrite(),
 	}
 }
 
@@ -48,11 +51,11 @@ func (h *Hub) AllAccessGroup(
 }
 
 func (h *Hub) ServiceList() ([]tacvarsentity.Service, bool, error) {
-	return h.serviceList()
+	return h.serviceList(h.isWriter)
 }
 
 func (h *Hub) EnvironmentList() ([]tacvarsentity.Environment, bool, error) {
-	return h.environmentList()
+	return h.environmentList(h.isWriter)
 }
 
 func (h *Hub) Sync() error {
@@ -65,14 +68,12 @@ func (h *Hub) Sync() error {
 
 	go func() {
 		defer wg.Done()
-		// log.Println("masuk sini 1")
-		serviceErr = h.syncService()
+		serviceErr = h.syncService(h.isWriter)
 	}()
 
 	go func() {
 		defer wg.Done()
-		// log.Println("masuk sini 2")
-		environmentErr = h.syncEnvironment()
+		environmentErr = h.syncEnvironment(h.isWriter)
 	}()
 
 	wg.Wait()

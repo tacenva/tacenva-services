@@ -12,7 +12,9 @@ import (
 	tacvarsentity "github.com/tacenva/tacvars-core/entity"
 )
 
-func (h *Hub) serviceList() ([]tacvarsentity.Service, bool, error) {
+func (h *Hub) serviceList(
+	isWriter bool,
+) ([]tacvarsentity.Service, bool, error) {
 	var (
 		serviceList []tacvarsentity.Service
 		err         error
@@ -44,7 +46,7 @@ func (h *Hub) serviceList() ([]tacvarsentity.Service, bool, error) {
 
 	switch h.context.SelectedSot.SyncMode {
 	case operationsentity.SyncModeAuto:
-		err = h.syncService()
+		err = h.syncService(isWriter)
 		return serviceList, err != nil, err
 
 	case operationsentity.SyncModeManual:
@@ -160,7 +162,9 @@ func (h *Hub) resetServiceSync() error {
 	)
 }
 
-func (h *Hub) syncService() error {
+func (h *Hub) syncService(
+	isWriter bool,
+) error {
 	if !h.context.IsRemote {
 		return nil
 	}
@@ -242,36 +246,39 @@ func (h *Hub) syncService() error {
 
 		replicaChanges.Metadata = *sotChangeMetadata
 
-		appliedOnSot, err := h.appDeps.Client.SyncService(
-			h.context.SelectedSot.Address,
-			replicaChanges,
-		)
-		if err != nil {
-			return err
-		}
+		if isWriter {
+			appliedOnSot, err := h.appDeps.Client.SyncService(
+				h.context.SelectedSot.Address,
+				replicaChanges,
+			)
+			if err != nil {
+				return err
+			}
 
-		if appliedOnSot != nil {
-			for _, change := range appliedOnSot.SyncChanges {
-				if change.Operation != tacenvaentity.OperationCreate {
-					continue
-				}
+			if appliedOnSot != nil {
+				for _, change := range appliedOnSot.SyncChanges {
+					if change.Operation != tacenvaentity.OperationCreate {
+						continue
+					}
 
-				serviceID := change.EntityID
+					serviceID := change.EntityID
 
-				recordBlob, err := h.serviceCore.Replica.GetRecordBlob(serviceID)
-				if err != nil {
-					return err
-				}
+					recordBlob, err := h.serviceCore.Replica.GetRecordBlob(serviceID)
+					if err != nil {
+						return err
+					}
 
-				if err := h.appDeps.Client.StoreEnvironmentKeyBlob(
-					h.context.SelectedSot.Address,
-					serviceID,
-					recordBlob,
-				); err != nil {
-					return err
+					if err := h.appDeps.Client.StoreEnvironmentKeyBlob(
+						h.context.SelectedSot.Address,
+						serviceID,
+						recordBlob,
+					); err != nil {
+						return err
+					}
 				}
 			}
 		}
+
 	}
 
 	if err := h.serviceCore.Replica.Sync(
@@ -292,6 +299,10 @@ func (h *Hub) CreateService(
 	serviceName string,
 	groupIDs []string,
 ) (string, error) {
+	if !h.isWriter {
+		return "", genericerror.ErrPermissionDenied
+	}
+
 	if err := genericerror.ValidateRequired(map[string]any{
 		"context":                  h.context,
 		"selected source of truth": h.context.SelectedSot,
@@ -329,7 +340,7 @@ func (h *Hub) CreateService(
 	}
 
 	if h.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		if err := h.syncService(); err != nil {
+		if err := h.syncService(h.isWriter); err != nil {
 			return serviceData.ID, err
 		}
 	}
@@ -340,6 +351,10 @@ func (h *Hub) CreateService(
 func (h *Hub) UpdateService(
 	serviceData *tacvarsentity.Service,
 ) error {
+	if !h.isWriter {
+		return genericerror.ErrPermissionDenied
+	}
+
 	if err := genericerror.ValidateRequired(map[string]any{
 		"service":                  serviceData,
 		"service id":               serviceData.ID,
@@ -382,7 +397,7 @@ func (h *Hub) UpdateService(
 	}
 
 	if h.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		return h.syncService()
+		return h.syncService(h.isWriter)
 	}
 
 	return nil
@@ -391,6 +406,10 @@ func (h *Hub) UpdateService(
 func (h *Hub) DeleteService(
 	serviceData *tacvarsentity.Service,
 ) error {
+	if !h.isWriter {
+		return genericerror.ErrPermissionDenied
+	}
+
 	if err := genericerror.ValidateRequired(map[string]any{
 		"service":                  serviceData,
 		"service id":               serviceData.ID,
@@ -421,7 +440,7 @@ func (h *Hub) DeleteService(
 	}
 
 	if h.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		return h.syncService()
+		return h.syncService(h.isWriter)
 	}
 
 	return nil

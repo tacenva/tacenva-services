@@ -13,7 +13,7 @@ import (
 	tacvarsentity "github.com/tacenva/tacvars-core/entity"
 )
 
-func (h *Hub) environmentList() ([]tacvarsentity.Environment, bool, error) {
+func (h *Hub) environmentList(isWriter bool) ([]tacvarsentity.Environment, bool, error) {
 	var (
 		environmentList []tacvarsentity.Environment
 		err             error
@@ -45,7 +45,7 @@ func (h *Hub) environmentList() ([]tacvarsentity.Environment, bool, error) {
 
 	switch h.context.SelectedSot.SyncMode {
 	case operationsentity.SyncModeAuto:
-		err = h.syncEnvironment()
+		err = h.syncEnvironment(isWriter)
 		return environmentList, err != nil, err
 
 	case operationsentity.SyncModeManual:
@@ -161,7 +161,9 @@ func (h *Hub) resetEnvironmentSync() error {
 	)
 }
 
-func (h *Hub) syncEnvironment() error {
+func (h *Hub) syncEnvironment(
+	isWriter bool,
+) error {
 	if !h.context.IsRemote {
 		return nil
 	}
@@ -245,36 +247,38 @@ func (h *Hub) syncEnvironment() error {
 
 		replicaChanges.Metadata = *sotChangeMetadata
 
-		appliedOnSot, err = h.appDeps.Client.SyncEnvironment(
-			h.context.SelectedSot.Address,
-			replicaChanges,
-		)
-		if err != nil {
-			return err
-		}
+		if isWriter {
+			appliedOnSot, err = h.appDeps.Client.SyncEnvironment(
+				h.context.SelectedSot.Address,
+				replicaChanges,
+			)
+			if err != nil {
+				return err
+			}
 
-		if appliedOnSot != nil {
-			for _, change := range appliedOnSot.SyncChanges {
-				if change.Operation != tacenvaentity.OperationCreate {
-					continue
-				}
+			if appliedOnSot != nil {
+				for _, change := range appliedOnSot.SyncChanges {
+					if change.Operation != tacenvaentity.OperationCreate {
+						continue
+					}
 
-				environmentID := change.EntityID
+					environmentID := change.EntityID
 
-				recordBlob, err := h.environmentCore.Replica.GetRecordBlob(environmentID)
-				if err != nil {
-					return err
-				}
+					recordBlob, err := h.environmentCore.Replica.GetRecordBlob(environmentID)
+					if err != nil {
+						return err
+					}
 
-				serviceID := appliedOnSot.EnvironmentChangeDataList[environmentID].Environment.ServiceID
+					serviceID := appliedOnSot.EnvironmentChangeDataList[environmentID].Environment.ServiceID
 
-				if err := h.appDeps.Client.StoreEnvironmentValueBlob(
-					h.context.SelectedSot.Address,
-					serviceID,
-					environmentID,
-					recordBlob,
-				); err != nil {
-					return err
+					if err := h.appDeps.Client.StoreEnvironmentValueBlob(
+						h.context.SelectedSot.Address,
+						serviceID,
+						environmentID,
+						recordBlob,
+					); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -300,6 +304,10 @@ func (h *Hub) CreateEnvironment(
 	groupIDs []string,
 	isLocalEnvironment bool,
 ) error {
+	if !h.isWriter {
+		return genericerror.ErrPermissionDenied
+	}
+
 	if err := genericerror.ValidateRequired(map[string]any{
 		"selected source of truth": h.context.SelectedSot,
 		"context":                  h.context,
@@ -360,7 +368,7 @@ func (h *Hub) CreateEnvironment(
 	}
 
 	if h.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		return h.syncEnvironment()
+		return h.syncEnvironment(h.isWriter)
 	}
 
 	return nil
@@ -370,6 +378,10 @@ func (h *Hub) UpdateEnvironment(
 	environmentData *tacvarsentity.Environment,
 	masterKey string,
 ) error {
+	if !h.isWriter {
+		return genericerror.ErrPermissionDenied
+	}
+
 	if environmentData == nil {
 		return errors.New("environment is nil")
 	}
@@ -417,7 +429,7 @@ func (h *Hub) UpdateEnvironment(
 	}
 
 	if h.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		return h.syncEnvironment()
+		return h.syncEnvironment(h.isWriter)
 	}
 
 	return nil
@@ -429,6 +441,10 @@ func (h *Hub) DeleteEnvironment(
 	isLocalEnvironment bool,
 	masterKey string,
 ) error {
+	if !h.isWriter {
+		return genericerror.ErrPermissionDenied
+	}
+
 	if !isLocalEnvironment && environmentData == nil {
 		return errors.New("environment is nil")
 	}
@@ -490,7 +506,7 @@ func (h *Hub) DeleteEnvironment(
 	}
 
 	if h.context.SelectedSot.SyncMode == operationsentity.SyncModeAuto {
-		return h.syncEnvironment()
+		return h.syncEnvironment(h.isWriter)
 	}
 
 	return nil

@@ -12,7 +12,6 @@ import (
 	"github.com/tacenva/tacvars-core/environmentvalue"
 
 	tacenvacontract "github.com/tacenva/tacenva-core/contract"
-	"github.com/tacenva/tacenva-core/debug"
 	"github.com/tacenva/tacenva-services/app"
 	operationsentity "github.com/tacenva/tacenva-services/entity"
 	tacvarscontract "github.com/tacenva/tacvars-core/contract"
@@ -30,6 +29,8 @@ type Service struct {
 
 	environmentRecordService *environmentrecord.LocalService
 	AccessKeys               environmentrecord.EnvironmentAccessKeys
+
+	isWriter bool
 }
 
 func NewService(
@@ -86,6 +87,8 @@ func (s *Service) SetConfig(
 		Environments: environmentAccessKeys,
 	}
 
+	s.isWriter = s.context.SelectedSot.Auth.Level.AllowsWrite()
+
 	return nil
 }
 
@@ -138,7 +141,7 @@ func (s *Service) Save(
 		return false, s.SyncRecord(serviceID, environmentIDs)
 	}
 
-	return true, nil
+	return s.isWriter, nil
 }
 
 func (s *Service) getEnvironmentRecords(
@@ -543,16 +546,16 @@ func (s *Service) SyncRecord(
 	if err != nil {
 		return err
 	}
-	debug.LogJSON("clientRecord Change", clientRecordChange)
-	debug.LogJSON("localRecord Change", localRecordChange)
 
-	err = s.appDeps.Client.SyncEnvironmentRecord(
-		s.context.SelectedSot.Address,
-		serviceID,
-		localRecordChange,
-	)
-	if err != nil {
-		return err
+	if s.isWriter {
+		err = s.appDeps.Client.SyncEnvironmentRecord(
+			s.context.SelectedSot.Address,
+			serviceID,
+			localRecordChange,
+		)
+		if err != nil {
+			return err
+		}
 	}
 
 	if err := s.environmentRecordService.SyncRecordOnReplica(
