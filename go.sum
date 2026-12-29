@@ -21,8 +21,8 @@ github.com/tacenva/tacenva-core v1.0.0-alpha.8 h1:a7tAxqjB13tINyQcmlH7ZRSCU4CmN2
 github.com/tacenva/tacenva-core v1.0.0-alpha.8/go.mod h1:QtkMhCXUbbrAnlSELRREzJsXjEpikd6HqdPrZUyiO4E=
 github.com/tacenva/tacpass-core v1.0.0-alpha.11 h1:fW/bS86lpFrT8ZiF8wXLPbZM3wiALQUmaKY3WliLbuw=
 github.com/tacenva/tacpass-core v1.0.0-alpha.11/go.mod h1:mos3m6dj+H4fkNVI9bD2QZ67CPGBeO/NNdLEXhc1Rk4=
-github.com/tacenva/tacvars-core v1.0.0-alpha.1 h1:td3X+t/PRQxsKHc3cgGCWjfju3T31w/WuR5i/pnVac0=
-github.com/tacenva/tacvars-core v1.0.0-alpha.1/go.mod h1:MvC+8WOpQb2rKhkGodmvutqhoFcNh/Rp3LbNNapuMgM=
+github.com/tacenva/tacvars-core v1.0.0-alpha.2 h1:VX4BIe2bX+zwn7Lfkl6hZlGTnbK2Nv0Gh+t4WaKT08s=
+github.com/tacenva/tacvars-core v1.0.0-alpha.2/go.mod h1:MvC+8WOpQb2rKhkGodmvutqhoFcNh/Rp3LbNNapuMgM=
 golang.org/x/crypto v0.56.0 h1:GUh5Ii4J5jtcseSMiRqr1jXCNHoxjeV9Fmekc2oLy6Y=
 golang.org/x/crypto v0.56.0/go.mod h1:OMW5y6CY9l38uPLmxU6l6pwcXp1obtLo3e6gT7gQR2I=
 golang.org/x/mod v0.38.0 h1:MECBjubtXD7yj4HrhIUcywNaGeNVUdfVnxmPajOk4yk=
