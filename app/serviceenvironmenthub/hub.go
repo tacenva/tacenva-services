@@ -65,11 +65,13 @@ func (h *Hub) Sync() error {
 
 	go func() {
 		defer wg.Done()
+		// log.Println("masuk sini 1")
 		serviceErr = h.syncService()
 	}()
 
 	go func() {
 		defer wg.Done()
+		// log.Println("masuk sini 2")
 		environmentErr = h.syncEnvironment()
 	}()
 
@@ -124,12 +126,30 @@ func (h *Hub) ForceResync() error {
 		}
 	}
 
+	if err := os.MkdirAll(serviceDir, 0700); err != nil {
+		return fmt.Errorf("failed to recreate replica service directory: %w", err)
+	}
+
 	if err := h.resetServiceSync(); err != nil {
 		return fmt.Errorf("reset service sync: %w", err)
 	}
 
 	if err := h.resetEnvironmentSync(); err != nil {
 		return fmt.Errorf("reset environment sync: %w", err)
+	}
+
+	if err := h.environmentCore.Replica.SetConfig(
+		serviceDir,
+		*h.masterKey,
+	); err != nil {
+		return err
+	}
+
+	if err := h.serviceCore.Replica.SetConfig(
+		serviceDir,
+		*h.masterKey,
+	); err != nil {
+		return err
 	}
 
 	return h.Sync()

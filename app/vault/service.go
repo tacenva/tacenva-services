@@ -191,7 +191,7 @@ func (s *Service) getSotVaultChanges(
 	return pendingChanges, changeMetadata, nil
 }
 
-func (s *Service) ForceResync() error {
+func (s *Service) ForceResync(masterKey *string) error {
 	if s.context == nil {
 		return errors.New("context is nil")
 	}
@@ -235,6 +235,13 @@ func (s *Service) ForceResync() error {
 
 	if err := s.vaultService.ResetSync(
 		s.context.SelectedSot.ID,
+	); err != nil {
+		return err
+	}
+
+	if err := s.vaultService.Replica.SetConfig(
+		vaultDir,
+		*masterKey,
 	); err != nil {
 		return err
 	}
