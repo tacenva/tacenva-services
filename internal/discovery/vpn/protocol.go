@@ -3,12 +3,17 @@ package vpn
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/tacenva/tacenva-core/debug"
 )
 
 const (
 	DiscoveryPort = 49154
-	Magic         = "tacenva-daemon-vpn-discovery"
-	Version       = 1
+
+	Magic       = "tacenva-daemon-vpn-discovery"
+	LegacyMagic = "tacpassd-vpn-discovery"
+
+	Version = 1
 )
 
 type Request struct {
@@ -23,9 +28,9 @@ type Response struct {
 	Port     int    `json:"port"`
 }
 
-func encodeRequest() ([]byte, error) {
+func encodeRequest(magic string) ([]byte, error) {
 	return json.Marshal(Request{
-		Magic:   Magic,
+		Magic:   magic,
 		Version: Version,
 	})
 }
@@ -37,7 +42,9 @@ func decodeResponse(data []byte) (Response, error) {
 		return response, err
 	}
 
-	if response.Magic != Magic {
+	debug.LogJSON("data response vpn", response)
+
+	if response.Magic != Magic && response.Magic != LegacyMagic {
 		return response, fmt.Errorf("invalid discovery magic")
 	}
 

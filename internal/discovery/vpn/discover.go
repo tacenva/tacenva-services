@@ -45,7 +45,6 @@ func (d *Discoverer) Discover(timeout time.Duration) ([]discovery.Server, error)
 
 	iface, err := net.InterfaceByName(d.InterfaceName)
 	if err != nil {
-		// Interface kandidat memang boleh tidak tersedia di suatu OS.
 		return nil, nil
 	}
 
@@ -62,12 +61,6 @@ func (d *Discoverer) Discover(timeout time.Duration) ([]discovery.Server, error)
 		return nil, nil
 	}
 
-	request, err := encodeRequest()
-	if err != nil {
-		return nil, fmt.Errorf("encode VPN discovery request: %w", err)
-	}
-
-	// Kumpulkan seluruh alamat target dan hilangkan duplikat.
 	hostMap := make(map[string]net.IP)
 
 	for _, subnet := range subnets {
@@ -120,7 +113,7 @@ func (d *Discoverer) Discover(timeout time.Duration) ([]discovery.Server, error)
 						return
 					}
 
-					server, found := query(ctx, ip, port, request)
+					server, found := query(ctx, ip, port)
 					if !found {
 						continue
 					}
@@ -175,6 +168,35 @@ func (d *Discoverer) Discover(timeout time.Duration) ([]discovery.Server, error)
 }
 
 func query(
+	ctx context.Context,
+	ip net.IP,
+	port int,
+) (discovery.Server, bool) {
+	magics := []string{
+		Magic,
+		LegacyMagic,
+	}
+
+	for _, magic := range magics {
+		if ctx.Err() != nil {
+			return discovery.Server{}, false
+		}
+
+		request, err := encodeRequest(magic)
+		if err != nil {
+			continue
+		}
+
+		server, found := queryMagic(ctx, ip, port, request)
+		if found {
+			return server, true
+		}
+	}
+
+	return discovery.Server{}, false
+}
+
+func queryMagic(
 	ctx context.Context,
 	ip net.IP,
 	port int,
@@ -275,15 +297,12 @@ func subnetHosts(network *net.IPNet) ([]net.IP, error) {
 
 	hostBits := bits - ones
 
-	// /32 hanya memiliki satu alamat lokal.
-	// Alamat peer tidak bisa ditebak dari subnet ini.
 	if hostBits == 0 {
 		return nil, nil
 	}
 
 	networkIP := ip.Mask(network.Mask)
 
-	// RFC 3021: kedua alamat pada /31 dapat digunakan.
 	if hostBits == 1 {
 		var result []net.IP
 
@@ -297,7 +316,6 @@ func subnetHosts(network *net.IPNet) ([]net.IP, error) {
 		return result, nil
 	}
 
-	// Batasi maksimal /20 agar tidak memindai subnet terlalu besar.
 	if hostBits > 12 {
 		return nil, fmt.Errorf(
 			"VPN subnet %s is too large to scan",
