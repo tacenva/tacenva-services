@@ -38,7 +38,7 @@ type TLSConfig struct {
 }
 
 type Client struct {
-	Token string
+	token string
 
 	mu         sync.RWMutex
 	tlsConfigs map[string]TLSConfig
@@ -47,6 +47,8 @@ type Client struct {
 	reachable          map[string]bool
 	reachableChangedAt map[string]time.Time
 	adaptiveInterval   time.Duration
+
+	apiVersion string
 }
 
 func NewClient() *Client {
@@ -59,12 +61,14 @@ func NewClient() *Client {
 	}
 }
 
-func (c *Client) SetToken(token string) {
-	c.Token = token
+func (c *Client) SetConfig(token string, apiVersion string) {
+	c.token = token
+	c.apiVersion = apiVersion
 }
 
-func (c *Client) ClearToken() {
-	c.Token = ""
+func (c *Client) ClearConfig() {
+	c.token = ""
+	c.apiVersion = ""
 }
 
 func (c *Client) SetReachable(
@@ -421,14 +425,14 @@ func (c *Client) do(
 	}
 
 	if authenticated {
-		if c.Token == "" {
+		if c.token == "" {
 			return genericerror.ErrRequired("authentication token")
 		}
 
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
-	req.Header.Set("Tacenva-API-Version", "v2")
+	req.Header.Set("Tacenva-API-Version", c.apiVersion)
 
 	httpClient, err := c.httpClient(address)
 	if err != nil {
@@ -525,7 +529,7 @@ func (c *Client) doRaw(
 		"application/octet-stream",
 	)
 
-	if c.Token == "" {
+	if c.token == "" {
 		return nil, fmt.Errorf(
 			"authentication token is required",
 		)
@@ -533,7 +537,7 @@ func (c *Client) doRaw(
 
 	req.Header.Set(
 		"Authorization",
-		"Bearer "+c.Token,
+		"Bearer "+c.token,
 	)
 
 	httpClient, err := c.httpClient(

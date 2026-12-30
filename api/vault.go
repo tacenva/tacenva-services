@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -9,23 +10,45 @@ import (
 	tacpasscontract "github.com/tacenva/tacpass-core/contract"
 )
 
+var ErrV2RequiresQuery = errors.New("v2 requires QUERY")
+
+type httpStatusError interface {
+	StatusCode() int
+}
+
+func shouldFallbackToV1(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if errors.Is(err, ErrV2RequiresQuery) {
+		return true
+	}
+
+	return err.Error() == "Method Not Allowed"
+}
+
+func (c *Client) fallbackToV1() {
+	c.SetConfig(c.token, "v1")
+}
+
 func (c *Client) GetVaultChanges(
 	address string,
-	changeMetadata *tacenvacontract.ChangeMetadata,
+	metadata *tacenvacontract.ChangeMetadata,
 ) (*tacpasscontract.PendingVaultChange, error) {
-	var pendingChange tacpasscontract.PendingVaultChange
-	path := "/vault/changes"
+	if c.apiVersion == "v1" {
+		return c.getVaultChangesV1(address, metadata)
+	}
 
-	if err := c.Query(
-		address,
-		path,
-		changeMetadata,
-		&pendingChange,
-	); err != nil {
-		return nil, fmt.Errorf(
-			"vault: %w",
-			err,
-		)
+	var pendingChange tacpasscontract.PendingVaultChange
+
+	if err := c.Query(address, "/vault/changes", metadata, &pendingChange); err != nil {
+		if !shouldFallbackToV1(err) {
+			return nil, fmt.Errorf("vault: %w", err)
+		}
+
+		c.fallbackToV1()
+		return c.getVaultChangesV1(address, metadata)
 	}
 
 	return &pendingChange, nil
@@ -35,41 +58,47 @@ func (c *Client) GetVaultChangesCount(
 	address string,
 	startChangeID string,
 ) (*tacenvacontract.ChangeMetadata, error) {
-	var changeMetadata tacenvacontract.ChangeMetadata
-	path := "/vault/changes/count"
+	if c.apiVersion == "v1" {
+		return c.getVaultChangesCountV1(address, startChangeID)
+	}
+
+	var metadata tacenvacontract.ChangeMetadata
 
 	if err := c.Query(
 		address,
-		path,
+		"/vault/changes/count",
 		&tacenvacontract.ChangeMetadata{
 			ChangeID: startChangeID,
 		},
-		&changeMetadata,
+		&metadata,
 	); err != nil {
-		return nil, fmt.Errorf(
-			"vault: %w",
-			err,
-		)
+		if !shouldFallbackToV1(err) {
+			return nil, fmt.Errorf("vault: %w", err)
+		}
+
+		c.fallbackToV1()
+		return c.getVaultChangesCountV1(address, startChangeID)
 	}
 
-	return &changeMetadata, nil
+	return &metadata, nil
 }
 
 func (c *Client) SyncVault(
 	address string,
-	changes any,
+	changes *tacpasscontract.PendingVaultChange,
 ) (*tacpasscontract.PendingVaultChange, error) {
-	path := "/vault/sync"
+	if c.apiVersion == "v1" {
+		return c.syncVaultV1(address, changes)
+	}
 
 	var successList tacpasscontract.PendingVaultChange
 
-	err := c.Post(
+	if err := c.Post(
 		address,
-		path,
+		"/vault/sync",
 		changes,
 		&successList,
-	)
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
 
@@ -116,24 +145,22 @@ func (c *Client) StoreVaultRecordBlob(
 func (c *Client) GetRecordChanges(
 	address string,
 	vaultID string,
-	changeMetadata *tacenvacontract.ChangeMetadata,
+	metadata *tacenvacontract.ChangeMetadata,
 ) (*tacpasscontract.PendingVaultRecordChange, error) {
-	var pendingChange tacpasscontract.PendingVaultRecordChange
-	path := fmt.Sprintf(
-		"/vault/%s/record/changes",
-		vaultID,
-	)
+	if c.apiVersion == "v1" {
+		return c.getRecordChangesV1(address, vaultID, metadata)
+	}
 
-	if err := c.Query(
-		address,
-		path,
-		changeMetadata,
-		&pendingChange,
-	); err != nil {
-		return nil, fmt.Errorf(
-			"vault: %w",
-			err,
-		)
+	var pendingChange tacpasscontract.PendingVaultRecordChange
+	path := fmt.Sprintf("/vault/%s/record/changes", vaultID)
+
+	if err := c.Query(address, path, metadata, &pendingChange); err != nil {
+		if !shouldFallbackToV1(err) {
+			return nil, fmt.Errorf("vault: %w", err)
+		}
+
+		c.fallbackToV1()
+		return c.getRecordChangesV1(address, vaultID, metadata)
 	}
 
 	return &pendingChange, nil
@@ -144,11 +171,12 @@ func (c *Client) GetRecordChangesCount(
 	vaultID string,
 	startChangeID string,
 ) (*tacenvacontract.ChangeMetadata, error) {
-	var changeMetadata tacenvacontract.ChangeMetadata
-	path := fmt.Sprintf(
-		"/vault/%s/record/changes/count",
-		vaultID,
-	)
+	if c.apiVersion == "v1" {
+		return c.getRecordChangesCountV1(address, vaultID, startChangeID)
+	}
+
+	var metadata tacenvacontract.ChangeMetadata
+	path := fmt.Sprintf("/vault/%s/record/changes/count", vaultID)
 
 	if err := c.Query(
 		address,
@@ -156,38 +184,36 @@ func (c *Client) GetRecordChangesCount(
 		&tacenvacontract.ChangeMetadata{
 			ChangeID: startChangeID,
 		},
-		&changeMetadata,
+		&metadata,
 	); err != nil {
-		return nil, fmt.Errorf(
-			"vault: %w",
-			err,
-		)
+		if !shouldFallbackToV1(err) {
+			return nil, fmt.Errorf("vault: %w", err)
+		}
+
+		c.fallbackToV1()
+		return c.getRecordChangesCountV1(address, vaultID, startChangeID)
 	}
 
-	return &changeMetadata, nil
+	return &metadata, nil
 }
 
 func (c *Client) SyncRecords(
 	address string,
 	vaultID string,
-	changes any,
+	changes *tacpasscontract.PendingVaultRecordChange,
 ) error {
-	path := fmt.Sprintf(
-		"/vault/%s/record/sync",
-		vaultID,
-	)
+	if c.apiVersion == "v1" {
+		return c.syncRecordsV1(address, vaultID, changes)
+	}
 
-	err := c.Post(
+	path := fmt.Sprintf("/vault/%s/record/sync", vaultID)
+
+	return c.Post(
 		address,
 		path,
 		changes,
 		nil,
 	)
-	if err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func (c *Client) GetVaultAllAccessGroup(
@@ -200,10 +226,7 @@ func (c *Client) GetVaultAllAccessGroup(
 		"/vault/access-groups",
 		&accessGroups,
 	); err != nil {
-		return nil, fmt.Errorf(
-			"vault: %w",
-			err,
-		)
+		return nil, fmt.Errorf("vault: %w", err)
 	}
 
 	return accessGroups, nil
